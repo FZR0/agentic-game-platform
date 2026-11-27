@@ -243,6 +243,9 @@ class ModelRun(models.Model):
 
     KINDS = {"agent": "Agent 下棋", "benchmark": "測速", "ai_move": "AI 思路說明", "review": "問題說明",
              "overall": "整體評論", "ask": "提問", "opponent": "對手觀察",
+             # 查證的對照實驗（manage.py verify_ablation，2026-11-27）：同一批局面，三種工具條件
+             "ablation_full": "對照實驗：完整查證", "ablation_none": "對照實驗：不查證",
+             "ablation_candidates": "對照實驗：只看候選",
              # AI 助理處理的使用者請求（arena/orchestrator.py，2026-10-28）
              "req_home": "請求：首頁", "req_history": "請求：對局紀錄", "req_guide": "請求：怎麼玩",
              "req_play_page": "請求：對局頁", "req_end_form": "請求：清單結束對局", "req_models": "請求：模型清單",

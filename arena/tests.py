@@ -657,6 +657,84 @@ class ModelRunTests(TestCase):
         self.assertEqual(rows[1][:3], ["Agent 下棋", "五子棋", "qwen3:8b"])
 
 
+@override_settings(OLLAMA_URL="http://127.0.0.1:9", OLLAMA_TIMEOUT=2)
+class AblationTests(TestCase):
+    """查證的對照實驗（manage.py verify_ablation，2026-11-27）：比較同一個模型有沒有查證工具時下的棋。"""
+    FOUR = ["H8", "A1", "I8", "A2", "J8", "A3", "K8", "A4"]  # 黑 H8–K8 四連，輪到黑：G8 或 L8 就贏
+
+    def offered(self, tools, *replies):
+        """用假模型跑一手，回傳每次呼叫時提供給模型的工具名稱，以及 run_tool 有沒有被執行。"""
+        seen = []
+        chat = fake_chat(*replies)
+
+        def record(messages, config, offered):
+            seen.append({t["function"]["name"] for t in offered})
+            return chat(messages, config, offered)
+        with patch("arena.agent._chat", side_effect=record), \
+                patch.object(GOMOKU, "run_tool", wraps=GOMOKU.run_tool) as run_tool:
+            state = GOMOKU.replay({}, ["H8", "A15", "I8"])
+            agent.agent_move(GOMOKU, state, ["H8", "A15", "I8"], "qwen3:8b", 3, tools)
+        return seen, run_tool.call_count
+
+    def test_the_no_tool_group_never_gets_engine_facts(self):
+        # 不查證組只要拿到一次引擎的事實，對照就不成立；模型照系統提示的建議流程硬叫 find_threats 也不能執行
+        seen, ran = self.offered([], [("find_threats", {})], [("play_move", {"coord": "J8", "reason": "擋住"})])
+        self.assertEqual(seen, [{"play_move"}, {"play_move"}])
+        self.assertEqual(ran, 0)
+
+    def test_the_candidates_group_gets_only_candidates(self):
+        seen, ran = self.offered(["list_candidates"], [("find_threats", {})], [("list_candidates", {})],
+                                 [("play_move", {"coord": "J8", "reason": "擋住"})])
+        self.assertEqual(seen[0], {"list_candidates", "play_move"})
+        self.assertEqual(ran, 1)  # find_threats 沒提供，不執行；list_candidates 有執行
+
+    def test_the_site_still_offers_every_tool(self):
+        # 網站下棋（operations）不傳 tools，必須和加這個參數之前一樣拿到全部工具
+        seen, _ = self.offered(None, [("find_threats", {})], [("play_move", {"coord": "J8", "reason": "擋住"})])
+        self.assertEqual(seen[0], {t["function"]["name"] for t in GOMOKU.tools})
+
+    def test_moves_are_scored_with_the_review_standard(self):
+        # 實驗的評分要和玩家看到的復盤一致，否則「查證讓 AI 少犯錯」說的不是復盤裡的錯
+        from .management.commands.verify_ablation import SCORERS
+        score = SCORERS["gomoku"][0]
+        state = GOMOKU.replay({}, self.FOUR)
+        level, kind = score(GOMOKU, state, "B5")
+        review = GOMOKU.review({}, self.FOUR + ["B5"], 1)[-1]
+        self.assertEqual((level, kind), (review["level"], review["type"]))
+        self.assertEqual(level, "key")
+        self.assertEqual(score(GOMOKU, state, GOMOKU.engine_move(state)["action"]), ("ok", ""))
+
+    def test_positions_are_the_ones_the_model_had_to_decide(self):
+        # 第一手（程式直接下天元）和輪到玩家的局面都不是模型的決定，算進去會稀釋差異；同一個局面只算一次
+        from .management.commands.verify_ablation import candidate_positions
+        for mode in ("ai", "ai", "pvp"):
+            Game.objects.create(game_type="gomoku", human_seat=2, mode=mode, actions=["H8", "H9", "I8"])
+        self.assertEqual([p["actions"] for p in candidate_positions(GOMOKU, "gomoku")], [["H8", "H9"]])
+
+    def run_experiment(self, chat):
+        Game.objects.create(game_type="gomoku", human_seat=2, actions=self.FOUR + ["B5"])
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("arena.management.commands.verify_ablation.OUT_DIR", Path(tmp)), \
+                patch("arena.agent._chat", side_effect=chat):
+            call_command("verify_ablation", "--positions", "2", "--rounds", "1", stdout=StringIO(), stderr=StringIO())
+            return json.loads(next(Path(tmp).glob("*摘要.json")).read_text(encoding="utf-8"))
+
+    def test_engine_takeovers_are_not_credited_to_the_model(self):
+        # 模型一直下在有子的點、最後由引擎代下：那一步是引擎的，算成「沒問題」會讓不查證組看起來和查證組一樣好
+        summary = self.run_experiment(lambda *a: {"content": "", "tool_calls": [
+            {"function": {"name": "play_move", "arguments": {"coord": "H8"}}}]})
+        for cond in ("full", "none", "candidates"):
+            self.assertEqual(summary["positions"]["conditions"][cond]["全部"]["fallback"], 1.0)
+        self.assertEqual({r.kind for r in ModelRun.objects.all()},
+                         {"ablation_full", "ablation_none", "ablation_candidates"})
+
+    def test_an_unreachable_server_stops_instead_of_counting_as_failures(self):
+        # 伺服器卡住時每個條件都會失敗，算進結果會把三組拉成一樣
+        summary = self.run_experiment(lambda *a: (_ for _ in ()).throw(OSError("timed out")))
+        self.assertIn("stopped", summary["positions"])
+        self.assertNotIn("conditions", summary["positions"])
+
+
 def obedient(seen=None, values=None):
     """假的 AI 助理模型：依序呼叫提供的每個工具一次，參數從 values 取（可以是函式，例如剛建立的棋局編號）。
     seen 收集它看到的所有訊息。每個新請求（訊息只有系統提示與任務）重新開始。"""

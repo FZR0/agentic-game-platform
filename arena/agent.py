@@ -34,9 +34,10 @@ def _timed_chat(messages, config, tools, run):
         run["model_seconds"] += time.perf_counter() - start
 
 
-def agent_move(module, state, actions, model=None, steps=None):
+def agent_move(module, state, actions, model=None, steps=None, tools=None):
     """由 Agent 決定下一步。回傳 {"action", "facts", "narration", "fallback", "run"}。
-    run 是這一手用了模型的紀錄（呼叫端存成 ModelRun）；不需要模型的步驟為 None。"""
+    run 是這一手用了模型的紀錄（呼叫端存成 ModelRun）；不需要模型的步驟為 None。
+    tools 是只提供哪些查證工具的名稱（對照實驗 verify_ablation 用，2026-11-27）；None 是全部，play_move 一定提供。"""
     config = narrator.model_config(model)
     steps = steps or module.default_steps
     start = time.perf_counter()
@@ -48,16 +49,19 @@ def agent_move(module, state, actions, model=None, steps=None):
     seat = module.to_move(state)
     messages = [{"role": "system", "content": f"{module.agent_prompt(seat)}\n{REASON_RULE}"},
                 {"role": "user", "content": module.board_text(state, actions)}]
+    offered = module.tools if tools is None else [
+        t for t in module.tools if t["function"]["name"] in {*tools, "play_move"}]
+    offered_names = {t["function"]["name"] for t in offered}
     play_only = [t for t in module.tools if t["function"]["name"] == "play_move"]
     points, done = [], []
     for step in range(steps):
-        tools = module.tools
+        step_tools = offered
         if step == steps - 1:
             # 查證次數用完時只給 play_move，逼 Agent 根據已查到的結果做決定，而不是直接換引擎代下
-            tools = play_only
+            step_tools = play_only
             messages.append({"role": "user", "content": "查證次數已用完，請根據目前的結果立刻呼叫 play_move。"})
         try:
-            message = _timed_chat(messages, config, tools, run)
+            message = _timed_chat(messages, config, step_tools, run)
         except (OSError, ValueError, KeyError) as exc:
             why = f"{UNREACHABLE}：{exc}"
             return _fallback(module, state, why, done, _finish(run, start, "error", why))
@@ -90,7 +94,8 @@ def agent_move(module, state, actions, model=None, steps=None):
                 done.append(f"想{module.step_text(action or str(args))} 被退回（{problem}）")
                 result = f"不能下：{problem}。請重新選擇。"
             else:
-                found = module.run_tool(state, name, args)
+                # 沒提供的工具不執行：模型可能照系統提示的建議流程硬叫，對照實驗的「不查證」組不能因此拿到引擎的事實
+                found = module.run_tool(state, name, args) if name in offered_names else None
                 if found is None:
                     result = f"沒有 {name} 這個工具，或參數格式不對。"
                 else:
