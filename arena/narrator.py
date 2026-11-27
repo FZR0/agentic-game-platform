@@ -208,13 +208,11 @@ urllib.request.install_opener(urllib.request.build_opener(_QuickHandler))
 
 
 def with_server_params(body):
-    """加上依伺服器而定的 keep_alive 與 options.num_ctx（每個送出的請求都經過這裡，不會漏）。
-    設定是 None 時不送，用伺服器自己的值（借用的 5080，2026-11-27）。"""
+    """加上依伺服器而定的 keep_alive（每個送出的請求都經過這裡，不會漏）。
+    設定是 None 時不送，用伺服器自己的值（借用的 5080，2026-11-27）。num_ctx 一律不送（config/settings.py）。"""
     body = dict(body)
     if settings.OLLAMA_KEEP_ALIVE is not None:
         body["keep_alive"] = settings.OLLAMA_KEEP_ALIVE
-    if settings.OLLAMA_NUM_CTX is not None:
-        body["options"] = {**body.get("options", {}), "num_ctx": settings.OLLAMA_NUM_CTX}
     return body
 
 

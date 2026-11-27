@@ -228,8 +228,9 @@ class OllamaRetryTests(SimpleTestCase):
         self.assertEqual(urlopen.call_count, 2)
 
 
-class NumCtxTests(SimpleTestCase):
-    # 共用伺服器不指定 num_ctx 時會用很大的預設值，把記憶體吃光後整台當掉；任何送出的請求都不能漏掉它。
+class OllamaRequestTests(SimpleTestCase):
+    # 送給 Ollama 的請求本文。原本規定每個請求都帶 num_ctx（研究用伺服器不帶時會用很大的預設值、整台當掉）；
+    # 2026-11-27 改用借來的 5080，使用者決定全部刪除：那台把上下文固定成 16384，送 num_ctx 會蓋過它並讓模型對所有人重新載入。
     FACTS = NarrationCheckTests.FACTS
 
     class _Reply:
@@ -266,38 +267,23 @@ class NumCtxTests(SimpleTestCase):
             run()
         return sent
 
-    @override_settings(OLLAMA_NUM_CTX=4096)
-    def test_narration_request_carries_num_ctx(self):
-        sent = self.sent_bodies(lambda: narrator._ask_ollama(self.FACTS, narrator.model_config(), GOMOKU.name))
-        self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0]["options"]["num_ctx"], 4096)
-
-    @override_settings(OLLAMA_NUM_CTX=4096)
-    def test_agent_request_carries_num_ctx(self):
-        sent = self.sent_bodies(lambda: agent._chat([], narrator.model_config(), []))
-        self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0]["options"]["num_ctx"], 4096)
-
-    @override_settings(OLLAMA_NUM_CTX=4096)
-    def test_request_agent_carries_num_ctx(self):
-        sent = self.sent_bodies(lambda: orchestrator._chat([], []))
-        self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0]["options"]["num_ctx"], 4096)
-
-    @override_settings(OLLAMA_NUM_CTX=4096)
-    def test_benchmark_unload_request_carries_num_ctx(self):
+    def test_no_request_sends_num_ctx(self):
+        # 說明、Agent、AI 助理、測速的卸載，四種請求都不能帶；取樣參數照送
         from .management.commands import benchmark_models
-        sent = self.sent_bodies(lambda: benchmark_models._unload("qwen3:8b"))
-        self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0]["options"]["num_ctx"], 4096)
+        for run in (lambda: narrator._ask_ollama(self.FACTS, narrator.model_config(), GOMOKU.name),
+                    lambda: agent._chat([], narrator.model_config(), []),
+                    lambda: orchestrator._chat([], []),
+                    lambda: benchmark_models._unload("qwen3:8b")):
+            sent = self.sent_bodies(run)
+            self.assertEqual(len(sent), 1)
+            self.assertNotIn("num_ctx", sent[0].get("options", {}))
+        self.assertFalse(hasattr(settings, "OLLAMA_NUM_CTX"))
 
-    @override_settings(OLLAMA_NUM_CTX=4096)
     def test_answers_to_questions_may_explain_the_reasons_at_length(self):
         # 2026-11-18 使用者：AI 教練回答問題「沒有詳細說明只是一昧著依照引擎」。提問的說明放寬到 3 到 5 句、
         # 要求講出因果，生成長度也跟著加大，否則說到一半被截斷；其他說明維持原本的長度
         ask = {"kind": "ask", "question": "為什麼 H9 不好？", "points": self.FACTS["points"]}
         sent = self.sent_bodies(lambda: narrator._ask_ollama(ask, narrator.model_config(), GOMOKU.name))
-        self.assertEqual(sent[0]["options"]["num_ctx"], 4096)
         self.assertEqual(sent[0]["options"]["num_predict"], narrator.ASK_NUM_PREDICT)
         self.assertIn("3 到 5 句", sent[0]["messages"][0]["content"])
         self.assertIn("後續變化", sent[0]["messages"][1]["content"])
@@ -305,20 +291,21 @@ class NumCtxTests(SimpleTestCase):
         self.assertEqual(sent[0]["options"]["num_predict"], narrator.NUM_PREDICT[False])
         self.assertIn("1 到 3 句", sent[0]["messages"][0]["content"])
 
-    def test_default_is_8192(self):
-        self.assertEqual(settings.OLLAMA_NUM_CTX, 8192)  # 沒設環境變數 OLLAMA_NUM_CTX 時
-
-    @override_settings(OLLAMA_NUM_CTX=None, OLLAMA_KEEP_ALIVE=None)
-    def test_servers_with_a_fixed_setup_get_neither_num_ctx_nor_keep_alive(self):
-        # 借用的 5080（2026-11-27）把上下文固定成 16384：送 num_ctx 會蓋過它並讓模型對所有人重新載入，
-        # keep_alive 也要用伺服器的預設值。三種請求都不能帶，取樣參數照送
+    @override_settings(OLLAMA_KEEP_ALIVE=None)
+    def test_servers_that_keep_their_own_keep_alive_get_none(self):
+        # 借用的 5080（2026-11-27）規定不設 keep_alive、用伺服器的預設值。三種請求都不能帶，取樣參數照送
         for run in (lambda: narrator._ask_ollama(self.FACTS, narrator.model_config(), GOMOKU.name),
                     lambda: agent._chat([], narrator.model_config(), []),
                     lambda: orchestrator._chat([], [])):
             body = self.sent_bodies(run)[0]
-            self.assertNotIn("num_ctx", body["options"])
             self.assertNotIn("keep_alive", body)
             self.assertIn("temperature", body["options"])
+
+    @override_settings(OLLAMA_KEEP_ALIVE="30m")
+    def test_other_servers_still_get_keep_alive(self):
+        # 研究用伺服器與本機 AI 模式（2m，盡快釋放顯示卡記憶體）照舊送
+        body = self.sent_bodies(lambda: agent._chat([], narrator.model_config(), []))[0]
+        self.assertEqual(body["keep_alive"], "30m")
 
     @override_settings(OLLAMA_KEEP_ALIVE=None)
     def test_benchmark_never_unloads_the_shared_model_on_such_servers(self):
@@ -334,10 +321,10 @@ class ServerSettingsTests(SimpleTestCase):
         from config import local
         with tempfile.TemporaryDirectory() as tmp:
             private = Path(tmp) / "private.json"
-            private.write_text(json.dumps({"OLLAMA_SERVER_SETTINGS": {"192.0.2.20": {"num_ctx": None}}}),
+            private.write_text(json.dumps({"OLLAMA_SERVER_SETTINGS": {"192.0.2.20": {"keep_alive": None}}}),
                                encoding="utf-8")
             with patch.object(local, "PRIVATE_FILE", private), patch.object(local, "LOCAL_FILE", Path(tmp) / "x"):
-                self.assertEqual(local.server_settings("http://192.0.2.20:11434"), {"num_ctx": None})
+                self.assertEqual(local.server_settings("http://192.0.2.20:11434"), {"keep_alive": None})
                 self.assertEqual(local.server_settings("http://192.0.2.10:11434"), {})
                 self.assertEqual(local.server_settings("http://127.0.0.1:11434"), {})
 

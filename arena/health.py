@@ -220,8 +220,7 @@ def _report(problem, model):
         lines += ["排除步驟：", *[f"{i}. {s}" for i, s in enumerate(problem["steps"], 1)]]
     else:
         lines += ["可能原因：", *[f"- {c}" for c in problem["causes"]]]
-    lines.append(f"設定：逾時 {settings.OLLAMA_TIMEOUT} 秒、連不上後暫停 {settings.OLLAMA_RETRY_AFTER} 秒、"
-                 f"num_ctx {settings.OLLAMA_NUM_CTX or '用伺服器的設定'}")
+    lines.append(f"設定：逾時 {settings.OLLAMA_TIMEOUT} 秒、連不上後暫停 {settings.OLLAMA_RETRY_AFTER} 秒")
     return _redact("\n".join(lines))
 
 

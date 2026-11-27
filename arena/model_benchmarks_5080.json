@@ -1,0 +1,67 @@
+{
+  "chess": {
+    "gemma4-26b-16gb-16k:latest": {
+      "seconds": 1.3,
+      "max_seconds": 2.0,
+      "cold_seconds": 2.2,
+      "agent_success_rate": 1.0,
+      "agree_with_engine_rate": 0.67,
+      "reason_pass_rate": 1.0,
+      "steps": 4,
+      "runs": 6,
+      "measured_at": "2026-11-27T19:38:36"
+    }
+  },
+  "gomoku": {
+    "gemma4-26b-16gb-16k:latest": {
+      "seconds": 1.2,
+      "max_seconds": 2.9,
+      "cold_seconds": 1.7,
+      "agent_success_rate": 1.0,
+      "agree_with_engine_rate": 1.0,
+      "reason_pass_rate": 1.0,
+      "steps": 6,
+      "runs": 6,
+      "measured_at": "2026-11-27T19:38:49"
+    }
+  },
+  "holdem": {
+    "gemma4-26b-16gb-16k:latest": {
+      "seconds": 0.9,
+      "max_seconds": 1.7,
+      "cold_seconds": 1.0,
+      "agent_success_rate": 1.0,
+      "agree_with_engine_rate": 1.0,
+      "reason_pass_rate": 1.0,
+      "steps": 3,
+      "runs": 6,
+      "measured_at": "2026-11-27T19:38:58"
+    }
+  },
+  "weiqi": {
+    "gemma4-26b-16gb-16k:latest": {
+      "seconds": 1.3,
+      "max_seconds": 1.4,
+      "cold_seconds": 1.3,
+      "agent_success_rate": 1.0,
+      "agree_with_engine_rate": 0.67,
+      "reason_pass_rate": 0.0,
+      "steps": 3,
+      "runs": 6,
+      "measured_at": "2026-11-27T19:39:18"
+    }
+  },
+  "xiangqi": {
+    "gemma4-26b-16gb-16k:latest": {
+      "seconds": 1.7,
+      "max_seconds": 1.9,
+      "cold_seconds": 1.9,
+      "agent_success_rate": 1.0,
+      "agree_with_engine_rate": 1.0,
+      "reason_pass_rate": 0.67,
+      "steps": 4,
+      "runs": 6,
+      "measured_at": "2026-11-27T19:39:33"
+    }
+  }
+}
