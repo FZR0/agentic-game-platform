@@ -1041,3 +1041,20 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 .room-card .room-action.danger:hover:not(:disabled) { border-color: var(--warn); color: var(--warn); }
 /* 更窄的手機（370px 以下，例如 360px 的 Android）：拿掉頂端列的標誌（「首頁」連結就是回首頁），讓頁面和頭像仍排在同一排 */
 @media (max-width: 370px) { .site-bar .brand { display: none; } }
+/* 撲克的座位清單（2026-12-01，board.js::renderSeats）：手機上牌桌縮成一半、座位字太小，完整資訊列在牌桌下方；640px 以上不顯示 */
+.board-info { display: none; margin: 10px 0 0; padding: 0; list-style: none; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.board-info li { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; grid-template-areas: "no name chips" "no status cards";
+  gap: 0 8px; padding: 6px 12px; border-top: 1px solid var(--border); font-size: 0.875rem; }
+.board-info li:first-child { border-top: none; }
+.board-info .seat-no { grid-area: no; align-self: center; color: var(--muted); font-weight: 700; }
+.board-info .seat-name { grid-area: name; font-weight: 600; overflow-wrap: anywhere; }
+.board-info .seat-chips { grid-area: chips; text-align: right; font-variant-numeric: tabular-nums; }
+.board-info .seat-status { grid-area: status; color: var(--muted); font-size: 0.8125rem; }
+.board-info .seat-cards { grid-area: cards; text-align: right; font-weight: 700; white-space: nowrap; }
+.board-info .seat-cards .red { color: var(--warn); }
+.board-info li.turn { background: var(--active); }
+.board-info li.me .seat-name { color: var(--accent); }
+.board-info li.folded, .board-info li.empty { opacity: 0.55; }
+.board-info li.won .seat-status { color: var(--minor); font-weight: 700; }
+@media (max-width: 640px) { .board-info:not([hidden]) { display: block; } }

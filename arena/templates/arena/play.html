@@ -225,6 +225,8 @@
     <main class="board-area">
       <p id="game-status" class="game-status"></p>
       <canvas id="board" width="640" height="640" aria-label="{{ module.name }}棋盤"></canvas>
+      {# 手機的座位清單（2026-12-01）：遊戲有 GameBoard.renderSeats（撲克）才會填內容並顯示，style.css 只在 640px 以下顯示 #}
+      <ol id="board-info" class="board-info" aria-label="座位清單" hidden></ol>
       <div id="review-nav" class="review-nav" hidden>
         <button id="nav-first" title="第一手（Home）" aria-label="第一手"><svg class="icon" aria-hidden="true"><use href="#i-chevrons-left"></use></svg></button>
         <button id="nav-prev" title="上一手（←）" aria-label="上一手"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>

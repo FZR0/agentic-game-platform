@@ -691,6 +691,23 @@ class GameApiTests(TestCase):
 
 
 @override_settings(OLLAMA_URL="http://127.0.0.1:9", OLLAMA_TIMEOUT=2)
+class SeatListTests(TestCase):
+    """手機的座位清單（2026-12-01）：牌桌在手機上縮成一半，座位字只剩 6–7px，完整資訊改列在牌桌下方。
+    清單只用 frame 的資料，所以一手牌進行中不能有別人的底牌或牌型。"""
+    client_class = AdminClient
+
+    def test_play_page_has_the_seat_list_container(self):
+        with patch.object(agent, "_chat", side_effect=OSError("測試不連模型")):
+            self.assertContains(self.client.get("/holdem/"), 'id="board-info"')
+
+    def test_sixteen_player_frame_hides_other_cards_during_the_hand(self):
+        t = MODULE.new_state(settings_for(16, seed=8))
+        for s in MODULE.frame(t, HUMAN)["seats"]:
+            if s["seat"] != HUMAN:
+                self.assertIn(s["cards"], ([None, None], []))
+                self.assertFalse(s["hand_name"])
+
+
 class PvpTableTests(TestCase):
     """真人對戰的開放牌桌（使用者要求「補入式」，2026-11-16；取代 2026-11-05 開桌的人自選真人座位）：
     牌桌一開始是空的，大家自己上桌（座位隨機）、房主補 AI；開始後要排隊，一手結束才補進去；

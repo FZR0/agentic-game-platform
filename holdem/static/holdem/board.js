@@ -243,6 +243,48 @@ window.GameBoard = (() => {
     ctx.stroke();
   }
 
+  // 座位的狀態文字：這一輪的動作（過牌、跟注、加注…）；這一輪還沒動作就寫這手牌已經下注的總額；All in 的人一律寫 All in。
+  // 攤牌時亮出的別人的牌，直接寫牌型。畫布和手機的座位清單共用（2026-12-01）
+  function seatStatus(s, me) {
+    const shownHand = s.seat !== me && s.hand_name ? s.hand_name : "";
+    if (s.won) return [`贏得 ${s.won}`, shownHand].filter(Boolean).join("・");
+    if (s.folded) return "已棄牌";
+    if (shownHand) return shownHand;
+    if (s.allin) return `All in（共 ${s.total}）`;
+    if (s.last) return s.last === "跟注" ? `跟注 ${s.bet}` : s.last;
+    return s.total ? `已下注 ${s.total}` : "";
+  }
+
+  // 手機的座位清單（2026-12-01，使用者選的做法）：牌桌在手機上縮成一半，座位字只剩 6–7px，
+  // 完整資訊改列在牌桌下方（style.css 只在 640px 以下顯示）。只用 frame 裡的資料，所以和畫布一樣不會多露牌；
+  // 名稱是使用者取的，一律用 textContent
+  function renderSeats(frame, container) {
+    const me = mySeat(frame);
+    const span = (className, text) => Object.assign(document.createElement("span"), { className, textContent: text });
+    const rows = (frame.seats || []).map((s) => {
+      const li = document.createElement("li");
+      li.dataset.seat = s.seat;
+      const turn = (frame.acting ?? frame.to_move) === s.seat && !frame.hand_over;
+      li.classList.toggle("turn", turn);
+      li.classList.toggle("me", s.seat === me);
+      li.classList.toggle("folded", Boolean(s.folded || s.out));
+      li.classList.toggle("won", Boolean(s.won));
+      li.classList.toggle("empty", Boolean(s.empty));
+      const cardsBox = span("seat-cards", "");
+      for (const code of s.cards || []) {
+        if (!code) continue; // 背面朝上的牌不寫
+        cardsBox.append(span(RED.has(code[1]) ? "red" : "", `${rankText(code)}${SUIT[code[1]]}`), " ");
+      }
+      const name = s.empty ? "空位" : [s.name, s.role].filter(Boolean).join("・");
+      const chips = s.empty ? "" : s.out ? "籌碼輸光" : `籌碼 ${s.stack}`;
+      li.append(span("seat-no", String(s.seat)), span("seat-name", name), span("seat-chips", chips),
+        span("seat-status", s.empty ? "" : seatStatus(s, me)), cardsBox);
+      return li;
+    });
+    container.replaceChildren(...rows);
+    container.hidden = !rows.length;
+  }
+
   function render(canvas, view, elapsed) {
     const { frame } = view;
     if (canvas.height !== H) canvas.height = H; // 改高度會清空畫布，只在不同時才設
@@ -279,6 +321,8 @@ window.GameBoard = (() => {
     // 座位：底牌一律放在自己座位框的正上方，不伸進牌桌中間，才不會擋到公共牌與底池
     const n = frame.seats.length;
     const big = n > BIG_TABLE; // 11–16 人：精簡座位卡（10 人以下照舊）
+    // 手機（畫布顯示寬度不到 480px）：座位卡只畫座位號與籌碼；取不到寬度（還沒顯示）時用一般畫法（2026-12-01）
+    const phone = canvas.clientWidth > 0 && canvas.clientWidth < 480;
     const [bw, bh] = big ? [74, 36] : n > 6 ? [124, 52] : [132, 60];
     const places = {};
     const won = frame.hand_over && !(before && before.hand_over); // 這一步剛結束這手牌
@@ -324,24 +368,30 @@ window.GameBoard = (() => {
       ctx.strokeStyle = s.won ? "#fbbc04" : turn ? "#f9ab00" : "#555555";
       ctx.stroke();
       ctx.fillStyle = turn ? "#202124" : "#f1f3f4";
-      const size = big ? 10 : n > 6 ? 12 : 13;
-      const line = big ? 11 : n > 6 ? 14 : 16;
-      ctx.font = `bold ${size}px system-ui, sans-serif`;
-      ctx.fillText([s.name, s.role].filter(Boolean).join("　"), x, y - line, bw - 8);
-      ctx.font = `${size}px system-ui, sans-serif`;
-      ctx.fillText(s.out ? "籌碼輸光" : `籌碼 ${s.stack}${s.allin ? "（All in）" : ""}`, x, y, bw - 8);
-      // 狀態列：這一輪的動作（過牌、跟注、加注…）；這一輪還沒動作就寫這手牌已經下注的總額；All in 的人一律寫 All in。
-      // 攤牌時亮出的別人的牌，直接寫牌型
-      const shownHand = s.seat !== me && s.hand_name ? s.hand_name : "";
-      let status = s.total ? `已下注 ${s.total}` : "";
-      if (s.won) status = [`贏得 ${s.won}`, shownHand].filter(Boolean).join("・");
-      else if (s.folded) status = "已棄牌";
-      else if (shownHand) status = shownHand;
-      else if (s.allin) status = `All in（共 ${s.total}）`;
-      else if (s.last) status = s.last === "跟注" ? `跟注 ${s.bet}` : s.last;
-      if (status) {
-        ctx.fillStyle = s.won ? "#e37400" : turn ? "#5f6368" : "#fde68a";
-        ctx.fillText(status, x, y + line, bw - 8);
+      if (phone) {
+        // 手機：只畫座位號和籌碼、字放大（顯示出來約 9–11px），名稱與狀態看牌桌下方的座位清單
+        const label = s.seat === me ? "你" : `${s.seat}`;
+        const chips = s.out ? "輸光" : String(s.stack);
+        if (big) {
+          ctx.font = "bold 15px system-ui, sans-serif";
+          ctx.fillText(`${label}・${chips}`, x, y + 1, bw - 4);
+        } else {
+          ctx.font = "bold 20px system-ui, sans-serif";
+          ctx.fillText(label, x, y - 11, bw - 6);
+          ctx.fillText(chips, x, y + 12, bw - 6);
+        }
+      } else {
+        const size = big ? 10 : n > 6 ? 12 : 13;
+        const line = big ? 11 : n > 6 ? 14 : 16;
+        ctx.font = `bold ${size}px system-ui, sans-serif`;
+        ctx.fillText([s.name, s.role].filter(Boolean).join("　"), x, y - line, bw - 8);
+        ctx.font = `${size}px system-ui, sans-serif`;
+        ctx.fillText(s.out ? "籌碼輸光" : `籌碼 ${s.stack}${s.allin ? "（All in）" : ""}`, x, y, bw - 8);
+        const status = seatStatus(s, me);
+        if (status) {
+          ctx.fillStyle = s.won ? "#e37400" : turn ? "#5f6368" : "#fde68a";
+          ctx.fillText(status, x, y + line, bw - 8);
+        }
       }
       const scale = s.seat === me ? 1 : big ? 0.42 : n > 6 ? 0.6 : 0.75; // 別人的牌畫小一點
       const [w, h] = [40 * scale, 56 * scale];
@@ -516,6 +566,7 @@ window.GameBoard = (() => {
     stepDelay,
     referenceKey,
     renderControls,
+    renderSeats,
     extraActions: [],
   };
 })();

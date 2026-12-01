@@ -156,9 +156,15 @@ function showNotice(text) {
 const currentIndex = () => (state.reviewing ? state.viewAt : state.frames.length - 1);
 const currentFrame = () => state.frames[currentIndex()];
 
+let seatsFrame = null; // 座位清單（GameBoard.renderSeats）上次畫的 frame：滑鼠移動也會重畫畫布，清單只在 frame 換了時重建
+
 function draw() {
   if (!state.frames.length) return;
   const n = currentIndex();
+  if (GameBoard.renderSeats && state.frames[n] !== seatsFrame) {
+    seatsFrame = state.frames[n];
+    GameBoard.renderSeats(seatsFrame, $("board-info"));
+  }
   GameBoard.draw(canvas, {
     frame: state.frames[n],
     actions: state.actions.slice(0, n),
