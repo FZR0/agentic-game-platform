@@ -4,6 +4,7 @@ import importlib
 import io
 import json
 import platform
+import re
 import socket
 import tempfile
 import urllib.error
@@ -1202,6 +1203,27 @@ class InviteShareTests(TestCase):
         self.assertLess(html.index("arena/vendor/qrcode.js"), html.index("arena/app.js"))  # app.js 要用到它
         for element in ('id="share-invite"', 'id="qr-invite"', 'id="invite-qr-code"', 'id="qr-dialog"'):  # 最後一個：點一下放大
             self.assertIn(element, html)
+
+
+class IconButtonTests(TestCase):
+    """圖示按鈕（2026-12-01）：原本用 ☰ ✕ ⏮ ◀ ▶ ⏭ ↑ ✦ 這些字元當圖示，各字型大小、粗細不一，⏮⏭ 在部分 Windows 字型會變成彩色 emoji，
+    改成 SVG。只有圖示的按鈕一定要有讀得出來的名稱，鍵盤和螢幕閱讀器的使用者才知道它做什麼。"""
+    client_class = AdminClient
+
+    def page(self):
+        return self.client.get("/gomoku/").content.decode()
+
+    def test_every_icon_only_button_has_a_name(self):
+        buttons = re.findall(r"<button\b(?:(?!</button>).)*?<svg class=\"icon\"(?:(?!</button>).)*</button>", self.page(), re.S)
+        self.assertGreaterEqual(len(buttons), 7)  # AI 教練、收起教練、聊天室、復盤四個、送出
+        for button in buttons:
+            if not re.sub(r"<[^>]+>", "", button).strip():
+                self.assertIn("aria-label=", button.split(">")[0], button)
+
+    def test_no_character_glyphs_left_as_icons(self):
+        page = self.page()
+        for glyph in "☰✕⏮⏭↑✦":
+            self.assertFalse(glyph in page, glyph)  # 不用 assertNotIn：失敗時會印出整頁
 
 
 class RoomPanelLayoutTests(TestCase):

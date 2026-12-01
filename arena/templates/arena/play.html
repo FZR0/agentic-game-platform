@@ -9,9 +9,10 @@
   <link rel="stylesheet" href="{% static 'arena/style.css' %}?v={{ asset_version }}">
 </head>
 <body>
+  {% include "arena/_icons.html" %}
   <header class="topbar play-bar">
     <button id="coach-toggle" class="coach-toggle" aria-expanded="false" aria-controls="coach">
-      ☰ AI 教練 <span id="coach-badge" class="badge" hidden></span>
+      <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg> AI 教練 <span id="coach-badge" class="badge" hidden></span>
     </button>
     <h1 class="crumbs">
       <a href="{% url 'arena:home' %}" class="brand" title="回到首頁"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">首頁</span></a>
@@ -108,7 +109,7 @@
     <aside id="coach" class="coach" hidden>
       <div class="coach-head">
         <strong>AI 教練</strong>
-        <button id="coach-close" class="icon-button" aria-label="收起 AI 教練">✕</button>
+        <button id="coach-close" class="icon-button" aria-label="收起 AI 教練"><svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg></button>
       </div>
       <div class="tabs" role="tablist">
         <button role="tab" id="tab-btn-thoughts" data-tab="thoughts" aria-selected="true">對局思路</button>
@@ -130,7 +131,7 @@
          問答一問一答排下來，建議問題和輸入框固定在下方，輸入框裡標出正在問哪個局面{% endcomment %}
       <section id="tab-ask" class="tab-panel ask-panel" role="tabpanel" hidden>
         <div id="ask-welcome" class="ask-welcome">
-          <span class="ask-spark" aria-hidden="true">✦</span>
+          <span class="ask-spark" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg></span>
           <p class="ask-hello">想問這盤棋的什麼？</p>
           <p class="muted">在棋盤下方用 ◀ ▶ 選好局面再問。問題裡提到的座標、牌或「第幾手」，會先交給電腦分析。</p>
         </div>
@@ -146,7 +147,7 @@
             <div class="ask-row">
               <input id="ask-input" type="text" maxlength="200" autocomplete="off" placeholder="例如：第 9 手為什麼不好？"
                 aria-label="問 AI">
-              <button type="submit" class="primary ask-send" aria-label="送出" title="送出">↑</button>
+              <button type="submit" class="primary ask-send" aria-label="送出" title="送出"><svg class="icon" aria-hidden="true"><use href="#i-arrow-up"></use></svg></button>
             </div>
           </form>
         </div>
@@ -224,11 +225,11 @@
       <p id="game-status" class="game-status"></p>
       <canvas id="board" width="640" height="640" aria-label="{{ module.name }}棋盤"></canvas>
       <div id="review-nav" class="review-nav" hidden>
-        <button id="nav-first" title="第一手（Home）">⏮</button>
-        <button id="nav-prev" title="上一手（←）">◀</button>
+        <button id="nav-first" title="第一手（Home）" aria-label="第一手"><svg class="icon" aria-hidden="true"><use href="#i-chevrons-left"></use></svg></button>
+        <button id="nav-prev" title="上一手（←）" aria-label="上一手"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>
         <span id="nav-label"></span>
-        <button id="nav-next" title="下一手（→）">▶</button>
-        <button id="nav-last" title="最後一手（End）">⏭</button>
+        <button id="nav-next" title="下一手（→）" aria-label="下一手"><svg class="icon" aria-hidden="true"><use href="#i-chevron-right"></use></svg></button>
+        <button id="nav-last" title="最後一手（End）" aria-label="最後一手"><svg class="icon" aria-hidden="true"><use href="#i-chevrons-right"></use></svg></button>
       </div>
       <p id="mark-legend" class="legend" hidden>
         <span class="dot played"></span>你實際下的 <strong id="legend-played"></strong>
@@ -253,7 +254,7 @@
   <section id="chat" class="chat" aria-label="聊天室" hidden>
     <div class="chat-head">
       <strong id="chat-title">聊天室</strong>
-      <button id="chat-close" class="icon-button" type="button" aria-label="收起聊天室">✕</button>
+      <button id="chat-close" class="icon-button" type="button" aria-label="收起聊天室"><svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg></button>
     </div>
     <p id="chat-note" class="muted"></p>
     <ol id="chat-log" class="chat-log"></ol>

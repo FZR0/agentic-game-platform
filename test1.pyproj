@@ -139,6 +139,7 @@
     <Content Include="arena\templates\arena\_ai_problem.html" />
     <Content Include="arena\templates\arena\_game_row.html" />
     <Content Include="arena\templates\arena\_how_to_use.html" />
+    <Content Include="arena\templates\arena\_icons.html" />
     <Content Include="arena\templates\arena\_notices.html" />
     <Content Include="arena\templates\arena\_room_banner.html" />
     <Content Include="arena\templates\arena\base.html" />
@@ -155,6 +156,7 @@
     <Content Include="chessgame\static\chessgame\icon.svg" />
     <Content Include="CLAUDE.md" />
     <Content Include="docs\README.md" />
+    <Content Include="docs\superpowers\plans\2026-12-01-frontend-polish.md" />
     <Content Include="docs\交接.md" />
     <Content Include="docs\四種遊戲設計規劃.md" />
     <Content Include="gomoku\static\gomoku\board.js" />
@@ -202,6 +204,9 @@
     <Content Include="logs\故障報告\20261201-165811.txt" />
     <Content Include="logs\故障報告\20261201-172406.txt" />
     <Content Include="logs\故障報告\20261201-172852.txt" />
+    <Content Include="logs\故障報告\20261201-173730.txt" />
+    <Content Include="logs\故障報告\20261201-174113.txt" />
+    <Content Include="logs\故障報告\20261201-182715.txt" />
     <Content Include="README.md" />
     <Content Include="requirements.txt" />
     <Content Include="weiqi\static\weiqi\board.js" />
@@ -230,6 +235,8 @@
     <Folder Include="config\" />
     <Folder Include="docs\" />
     <Folder Include="docs\logs\" />
+    <Folder Include="docs\superpowers\" />
+    <Folder Include="docs\superpowers\plans\" />
     <Folder Include="gomoku\" />
     <Folder Include="gomoku\migrations\" />
     <Folder Include="gomoku\static\" />

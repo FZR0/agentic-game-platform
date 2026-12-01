@@ -252,7 +252,12 @@ button.menu-item:hover:not(:disabled) { border-color: transparent; }
 .account-form .hint { margin: 0; color: var(--muted); font-size: 0.9rem; font-weight: normal; }
 .account-switch { margin-top: 16px; color: var(--muted); }
 
-.coach-toggle { font-weight: 600; }
+/* SVG 圖示（_icons.html，2026-12-01）：跟著文字的大小和顏色 */
+.icon { display: inline-block; flex: none; width: 1.15em; height: 1.15em; fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.2em; }
+.icon-button, .review-nav button, .ask-send { display: inline-flex; align-items: center; justify-content: center; }
+
+.coach-toggle { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .coach-toggle[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
 .badge {
@@ -645,6 +650,7 @@ canvas {
 .ask-welcome p { margin: 0; }
 .ask-welcome .muted { max-width: 30em; font-size: 0.8125rem; }
 .ask-spark { color: var(--accent); font-size: 1.75rem; line-height: 1; }
+.ask-spark .icon { stroke-width: 1.6; }
 .ask-hello { font-size: 1.1875rem; font-weight: 700; }
 .ask-welcome:not([hidden]) + .answers { flex: 0 0 auto; }
 
