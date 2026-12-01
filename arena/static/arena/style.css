@@ -857,6 +857,13 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 .room-code { font-size: 1.3rem; letter-spacing: 0.15em; color: var(--accent); }
 .invite-link { display: flex; gap: 8px; }
 .invite-link input { flex: 1; min-width: 0; }
+.invite-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.invite-actions:not(:has(button:not([hidden]))) { display: none; }
+.invite-qr { margin: 10px 0 0; text-align: center; }
+/* QR 碼固定白底（svg 自己畫），深色模式不跟著變，手機才掃得到 */
+.invite-qr-code { width: min(220px, 100%); margin: 0 auto; line-height: 0; }
+.invite-qr-code svg { width: 100%; height: auto; border-radius: 6px; }
+.invite-qr figcaption { margin-top: 6px; font-size: 0.9rem; }
 .human-seats { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 0; }
 .human-seats legend { font-weight: 600; padding: 0 4px; }
 #human-seat-boxes { display: flex; flex-wrap: wrap; gap: 6px 14px; }

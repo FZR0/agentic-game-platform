@@ -486,7 +486,20 @@ function showInvite(code) {
   $("invite").hidden = !code;
   if (!code) return;
   $("room-code").textContent = code;
-  $("invite-link").value = `${window.location.origin}/join/${code}/`;
+  const link = `${window.location.origin}/join/${code}/`;
+  if ($("invite-link").value === link) return; // 每次推送都會呼叫，連結沒變就不必重畫 QR 碼
+  $("invite-link").value = link;
+  $("share-invite").hidden = !navigator.share; // 分享選單只有 https（或 localhost）而且瀏覽器支援時才有
+  $("qr-invite").hidden = typeof qrcode !== "function"; // vendor/qrcode.js 沒載到就不提供
+  if (!$("invite-qr").hidden) drawInviteQr();
+}
+
+// 邀請連結的 QR 碼（2026-12-01）：白底黑點，深色模式也一樣，手機才掃得到
+function drawInviteQr() {
+  const qr = qrcode(0, "M"); // 0：依連結長度自動選大小；M：約 15% 容錯
+  qr.addData($("invite-link").value);
+  qr.make();
+  $("invite-qr-code").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true, title: "邀請連結的 QR 碼" });
 }
 
 let socket = null;
@@ -1953,6 +1966,22 @@ $("copy-invite").addEventListener("click", async () => {
   } catch (err) {
     $("invite-link").select(); // 不能用剪貼簿時（例如非 https）選起來讓玩家自己複製
   }
+});
+$("share-invite").addEventListener("click", async () => {
+  // 房間密碼不放進分享內容：分享的對象可能不只朋友，上鎖的房間由房主另外給密碼
+  const code = $("room-code").textContent;
+  try {
+    await navigator.share({ title: CONFIG.name, text: `來和我玩${CONFIG.name}！房間編號 ${code}`, url: $("invite-link").value });
+  } catch (err) {
+    if (err.name !== "AbortError") setStatus("沒辦法打開分享選單，請改用「複製連結」。"); // AbortError：玩家自己關掉分享選單
+  }
+});
+$("qr-invite").addEventListener("click", () => {
+  const show = $("invite-qr").hidden;
+  $("invite-qr").hidden = !show;
+  $("qr-invite").setAttribute("aria-expanded", String(show));
+  $("qr-invite").textContent = show ? "收起 QR 碼" : "顯示 QR 碼";
+  if (show) drawInviteQr();
 });
 
 for (const { action, label, confirm } of GameBoard.extraActions || []) {

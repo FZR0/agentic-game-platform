@@ -164,6 +164,16 @@
       <div id="invite" class="invite" hidden>
         <p>把房間編號 <strong id="room-code" class="room-code"></strong> 或下面的連結傳給朋友，朋友登入後就能加入；房間上鎖時也要給房間密碼。</p>
         <div class="invite-link"><input id="invite-link" type="text" readonly aria-label="邀請連結"><button id="copy-invite" type="button">複製連結</button></div>
+        {% comment %}分享與 QR 碼（2026-12-01 使用者要求）：「分享」用手機或系統的分享選單（navigator.share，不支援就不顯示）；
+          QR 碼在瀏覽器裡由 vendor/qrcode.js 畫出邀請連結，旁邊的朋友用手機相機掃就能打開。app.js::showInvite{% endcomment %}
+        <div class="invite-actions">
+          <button id="share-invite" type="button" hidden>分享…</button>
+          <button id="qr-invite" type="button" aria-expanded="false" aria-controls="invite-qr" hidden>顯示 QR 碼</button>
+        </div>
+        <figure id="invite-qr" class="invite-qr" hidden>
+          <div id="invite-qr-code" class="invite-qr-code"></div>
+          <figcaption class="muted">用手機相機掃描就能打開邀請連結</figcaption>
+        </figure>
       </div>
       {% comment %}
         房間的玩家列表（2026-11-13）在 2026-11-18 依使用者要求（「控制面板太亂」）拆成兩塊；app.js::renderRoomPlayers。
@@ -245,6 +255,7 @@
   {# 登入的人的使用者名稱：房間成員裡標出「你」（觀戰的人沒有座位，只能靠名字認；2026-11-18） #}
   {{ viewer_name|json_script:"viewer-name" }}
   <script src="{% static module.board_script %}?v={{ asset_version }}"></script>
+  <script src="{% static 'arena/vendor/qrcode.js' %}"></script>{# qrcode-generator 1.4.4（MIT），固定版本不會變，不用加版本號 #}
   <script src="{% static 'arena/app.js' %}?v={{ asset_version }}"></script>
 </body>
 </html>

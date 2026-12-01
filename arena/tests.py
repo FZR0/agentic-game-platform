@@ -1188,6 +1188,22 @@ class RulesPanelTests(TestCase):
                 self.assertIn(f"<h3>{section['title']}</h3>", html, key)
 
 
+class InviteShareTests(TestCase):
+    """房間的分享與 QR 碼（使用者要求，2026-12-01）。"""
+    client_class = AdminClient
+
+    def test_invite_qr_code_is_drawn_from_a_library_the_site_serves_itself(self):
+        # 邀請連結取自網址列（每次開通道網址都不同），所以 QR 碼只能在瀏覽器裡畫；
+        # 函式庫要由網站自己提供，不能靠外部 CDN，檔案不見或忘了載入時「顯示 QR 碼」就默默消失
+        from django.contrib.staticfiles import finders
+        self.assertTrue(finders.find("arena/vendor/qrcode.js"))
+        html = self.client.get("/gomoku/").content.decode()
+        self.assertIn('src="/static/arena/vendor/qrcode.js"', html)
+        self.assertLess(html.index("arena/vendor/qrcode.js"), html.index("arena/app.js"))  # app.js 要用到它
+        for element in ('id="share-invite"', 'id="qr-invite"', 'id="invite-qr-code"'):
+            self.assertIn(element, html)
+
+
 class HomePageTests(TestCase):
     client_class = AdminClient
 

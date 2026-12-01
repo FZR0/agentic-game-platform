@@ -55,6 +55,7 @@
     <Compile Include="arena\management\commands\benchmark_models.py" />
     <Compile Include="arena\management\commands\import_sqlite_games.py" />
     <Compile Include="arena\management\commands\model_report.py" />
+    <Compile Include="arena\management\commands\verify_ablation.py" />
     <Compile Include="arena\migrations\0001_initial.py" />
     <Compile Include="arena\migrations\0002_copy_gomoku_games.py" />
     <Compile Include="arena\migrations\0003_game_secret.py" />
@@ -130,9 +131,11 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="arena\model_benchmarks.json" />
+    <Content Include="arena\model_benchmarks_5080.json" />
     <Content Include="arena\model_benchmarks_research.json" />
     <Content Include="arena\static\arena\app.js" />
     <Content Include="arena\static\arena\style.css" />
+    <Content Include="arena\static\arena\vendor\qrcode.js" />
     <Content Include="arena\templates\arena\_ai_problem.html" />
     <Content Include="arena\templates\arena\_game_row.html" />
     <Content Include="arena\templates\arena\_how_to_use.html" />
@@ -158,6 +161,8 @@
     <Content Include="holdem\preflop_equity.json" />
     <Content Include="holdem\static\holdem\board.js" />
     <Content Include="holdem\static\holdem\icon.svg" />
+    <Content Include="logs\對照實驗\gomoku-20261127-202740-摘要.json" />
+    <Content Include="logs\對照實驗\gomoku-20261127-202816-摘要.json" />
     <Content Include="logs\故障報告\20261030-194417.txt" />
     <Content Include="logs\故障報告\20261030-194459.txt" />
     <Content Include="logs\故障報告\20261105-164822.txt" />
@@ -181,6 +186,19 @@
     <Content Include="logs\故障報告\20261119-032934.txt" />
     <Content Include="logs\故障報告\20261119-113604.txt" />
     <Content Include="logs\故障報告\20261120-133902.txt" />
+    <Content Include="logs\故障報告\20261120-192631.txt" />
+    <Content Include="logs\故障報告\20261120-195436.txt" />
+    <Content Include="logs\故障報告\20261120-200100.txt" />
+    <Content Include="logs\故障報告\20261120-201516.txt" />
+    <Content Include="logs\故障報告\20261120-211906.txt" />
+    <Content Include="logs\故障報告\20261120-212304.txt" />
+    <Content Include="logs\故障報告\20261122-221511.txt" />
+    <Content Include="logs\故障報告\20261122-222332.txt" />
+    <Content Include="logs\故障報告\20261122-223132.txt" />
+    <Content Include="logs\故障報告\20261122-224035.txt" />
+    <Content Include="logs\故障報告\20261122-225700.txt" />
+    <Content Include="logs\故障報告\20261127-195151.txt" />
+    <Content Include="logs\故障報告\20261201-165811.txt" />
     <Content Include="README.md" />
     <Content Include="requirements.txt" />
     <Content Include="weiqi\static\weiqi\board.js" />
@@ -199,6 +217,7 @@
     <Folder Include="arena\migrations\" />
     <Folder Include="arena\static\" />
     <Folder Include="arena\static\arena\" />
+    <Folder Include="arena\static\arena\vendor\" />
     <Folder Include="arena\templates\" />
     <Folder Include="arena\templates\arena\" />
     <Folder Include="arena\templates\registration\" />
@@ -219,6 +238,7 @@
     <Folder Include="holdem\static\" />
     <Folder Include="holdem\static\holdem\" />
     <Folder Include="logs\" />
+    <Folder Include="logs\對照實驗\" />
     <Folder Include="logs\故障報告\" />
     <Folder Include="weiqi\" />
     <Folder Include="weiqi\migrations\" />

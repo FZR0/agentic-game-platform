@@ -21,6 +21,20 @@
       ],
       "port": 8002,
       "autoPort": false
+    },
+    {
+      "name": "django-noai",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "manage.py",
+        "runserver",
+        "8003"
+      ],
+      "env": {
+        "OLLAMA_URL": "http://127.0.0.1:9"
+      },
+      "port": 8003,
+      "autoPort": false
     }
   ]
 }
