@@ -478,8 +478,25 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .app { --board-max: min(680px, max(340px, calc(100vh - 250px))); }
 .app:has(> .notices > :not([hidden])) { --board-max: min(680px, max(340px, calc(100vh - 306px))); }
 
-/* AI 教練打開時，教練欄和棋盤靠在一起、整組置中（2026-12-01：原本棋盤在剩下的寬度裡置中，中間空一大塊） */
-.app.coach-open { grid-template-columns: 400px minmax(0, var(--board-max)); justify-content: center; }
+/* 寬螢幕的左欄放 AI 教練或房間面板（2026-12-01）：左欄有東西時才分兩欄，左欄和棋盤靠在一起、整組置中
+   （原本棋盤在剩下的寬度裡置中，中間空一大塊）。房間面板裡的 <dialog>（放大的 QR 碼）不算「有東西」。
+   dense：棋盤一定排在左欄第一塊的旁邊，不會因為左欄有兩塊而掉到下一列 */
+@media (min-width: 881px) {
+  .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)) {
+    grid-template-columns: 400px minmax(0, var(--board-max));
+    grid-auto-flow: row dense;
+    justify-content: center;
+  }
+  .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)) > :is(.coach, .room-panel) { grid-column: 1; }
+  .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)) > .board-area { grid-column: 2; grid-row: span 2; }
+  /* AI 教練和房間面板同時出現（從「對戰紀錄」打開房間裡的復盤）時上下疊，教練不再撐滿整個視窗高 */
+  .app:has(> .room-panel > :not([hidden], dialog)) > .coach { position: static; height: 70vh; }
+}
+
+/* 房間面板（2026-12-01）：邀請、開始、對局玩家、房間成員；裡面都隱藏時不佔位 */
+.room-panel { display: flex; flex-direction: column; gap: 12px; align-self: start; min-width: 0; }
+.room-panel > :is(.invite, .room-start, .room-card) { margin: 0; }
+.room-panel:not(:has(> :not([hidden], dialog))) { display: none; }
 
 .board-area { width: 100%; max-width: var(--board-max); justify-self: center; }
 
@@ -817,8 +834,10 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 /* 平板與手機（880px 以下）：AI 教練排在棋盤下方、跟著頁面捲動，不再蓋住棋盤；
    app.js 的 NARROW 用同一個斷點，點了一則說明會把棋盤捲回畫面 */
 @media (max-width: 880px) {
-  .app.coach-open { grid-template-columns: minmax(0, 1fr); }
   .coach { position: static; order: 1; height: auto; }
+  /* 房間面板在棋盤上方（進房後第一件事是邀請朋友），提示列仍在最上面 */
+  .app > .notices { order: -2; }
+  .room-panel { order: -1; }
   .tab-panel, .ask-panel, .ask-panel .answers { overflow: visible; }
 }
 

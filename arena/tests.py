@@ -1204,6 +1204,20 @@ class InviteShareTests(TestCase):
             self.assertIn(element, html)
 
 
+class RoomPanelLayoutTests(TestCase):
+    """房間的邀請、玩家、成員、開始按鈕要在棋盤旁邊的房間面板裡（2026-12-01）：
+    原本疊在棋盤欄上方，1280×800 時棋盤整個被推出畫面，要往下捲才看得到。"""
+    client_class = AdminClient
+
+    def test_room_controls_live_in_the_side_panel_not_above_the_board(self):
+        page = self.client.get("/gomoku/").content.decode()
+        panel = page.split('id="room-panel"')[1].split("</aside>")[0]
+        board_area = page.split('class="board-area"')[1].split("</main>")[0]
+        for block in ('id="invite"', 'id="room-players"', 'id="room-members"', 'id="room-start"'):
+            self.assertIn(block, panel)
+            self.assertNotIn(block, board_area)
+
+
 class HomePageTests(TestCase):
     client_class = AdminClient
 

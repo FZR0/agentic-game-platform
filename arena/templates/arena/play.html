@@ -158,8 +158,10 @@
       </p>
     </aside>
 
-    <main class="board-area">
-      <p id="game-status" class="game-status"></p>
+    {% comment %}房間面板（2026-12-01 使用者要求整理前端）：邀請、開始、對局玩家、房間成員原本疊在棋盤上方，
+      1280×800 時棋盤被推出畫面。寬螢幕放在左欄（房間頁不顯示 AI 教練，左欄本來是空的），880px 以下排在棋盤上方。
+      各塊的 id 不變，app.js 照舊用 id 切換 hidden。{% endcomment %}
+    <aside id="room-panel" class="room-panel" aria-label="房間">
       {# 真人對戰等對手加入時：房間密碼與邀請連結 #}
       <div id="invite" class="invite" hidden>
         <p>把房間編號 <strong id="room-code" class="room-code"></strong> 或下面的連結傳給朋友，朋友登入後就能加入；房間上鎖時也要給房間密碼。</p>
@@ -181,6 +183,11 @@
         <p>房間編號 <strong id="qr-dialog-room" class="room-code"></strong></p>
         <p class="muted">點任何地方或按 Esc 關閉</p>
       </dialog>
+      {# 座位都坐滿後由房主按「開始」，倒數三秒才能下（2026-11-13） #}
+      <div id="room-start" class="room-start" hidden>
+        <p>大家都到齊了。準備好就按「開始」，倒數 3 秒後開始。</p>
+        <button id="start-room" type="button" class="primary">開始</button>
+      </div>
       {% comment %}
         房間的玩家列表（2026-11-13）在 2026-11-18 依使用者要求（「控制面板太亂」）拆成兩塊；app.js::renderRoomPlayers。
         對局玩家：每個座位坐的是誰、空位、輪到誰（撲克開放牌桌另有隊列與上桌、補 AI 的按鈕）。
@@ -211,11 +218,10 @@
           <button id="leave-room" type="button" class="end-button" hidden>離開房間</button>
         </div>
       </section>
-      {# 座位都坐滿後由房主按「開始」，倒數三秒才能下（2026-11-13） #}
-      <div id="room-start" class="room-start" hidden>
-        <p>大家都到齊了。準備好就按「開始」，倒數 3 秒後開始。</p>
-        <button id="start-room" type="button" class="primary">開始</button>
-      </div>
+    </aside>
+
+    <main class="board-area">
+      <p id="game-status" class="game-status"></p>
       <canvas id="board" width="640" height="640" aria-label="{{ module.name }}棋盤"></canvas>
       <div id="review-nav" class="review-nav" hidden>
         <button id="nav-first" title="第一手（Home）">⏮</button>
