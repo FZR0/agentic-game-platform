@@ -34,7 +34,11 @@ READ_RULE = ("對手翻牌後下注，假設代表至少一對或聽牌（約 3 
              "跟注代表有對子或聽牌（約 3.5 成是亂跟）")
 RAISE_RULE = ("加注的期望值假設每位對手面對加注時，照「底池 ÷（底池＋你加的籌碼）」的比例繼續（至少 20%），"
               "留下來的是範圍裡最強的牌，而且只會有一個人跟；只算到攤牌，不算之後的下注。"
-              "引擎只在勝率高於平分時才考慮加注，不詐唬")
+              "引擎只在勝率高於平分時才考慮加注，不詐唬；"
+              "唯一的例外是單挑翻牌前還沒人加注、輪到小盲時，起手牌在前 75% 也考慮加注（經驗值）")
+# 單挑小盲開池（使用者選的做法 A，2026-12-01）：單挑時小盲就是按鈕、翻牌後最後說話，一般打法多半直接加注。
+# 這個情境起手牌在前 HU_OPEN（陳氏公式排序）也考慮加注，要不要加、加多少仍看期望值。經驗值，不是查來的
+HU_OPEN = 0.75
 MIN_PLAYERS, MAX_PLAYERS = 2, 16  # 含玩家（使用者決定：2026-10-11 是 2–10 人，2026-12-01 放寬到 16 人）
 # 依翻牌前最積極的行動推估對手範圍（起手牌前百分之幾）；翻牌後不再縮小。
 # 加注、跟注是 6 人桌的基準，依人數乘 table_factor（2026-12-01）；還沒表態用 vpip(n)；只有過牌（大盲免費看牌）不縮放
@@ -413,15 +417,19 @@ class HoldemModule(GameModule):
             if L["call"]:
                 ev["call"] = eq * (pot + to_call) - to_call
             fair = 1 / (expected + 1)
-            # 只在牌力領先（勝率高於平分）時考慮加注：要的是讓對手多付錢，不是詐唬（單街模型會高估詐唬）
-            for target in (self._raise_targets(t, seat) if eq >= fair else []):
+            hu_open = self._hu_open(t, seat)
+            hu_top = cards.top_fraction(*t.hole[seat]) if hu_open else None
+            # 只在牌力領先（勝率高於平分）時考慮加注：要的是讓對手多付錢，不是詐唬（單街模型會高估詐唬）；
+            # 單挑小盲開池例外（HU_OPEN）
+            may_raise = eq >= fair or (hu_open and hu_top <= HU_OPEN)
+            for target in (self._raise_targets(t, seat) if may_raise else []):
                 ev[self._raise_action(t, seat, target)] = self._raise_ev(t, seat, target, sims)
             best = max(ev, key=lambda a: (ev[a], PASSIVE[a.split()[0]]))
             self._cache[key] = {
                 "equity": eq, "pot": pot, "to_call": to_call, "legal": L, "ev": ev, "best": best,
                 "pot_odds": to_call / (pot + to_call) if to_call else 0.0,
                 "ev_call": eq * (pot + to_call) - to_call,
-                "fair": fair, "expected": expected,
+                "fair": fair, "expected": expected, "hu_open": hu_open, "hu_top": hu_top,
             }
             while len(self._cache) > 512:
                 self._cache.popitem(last=False)
@@ -431,6 +439,10 @@ class HoldemModule(GameModule):
     def _hand_size(t):
         """這一手牌發到牌的人數（開放牌桌有空位、有人輸光時和人數設定不同）。"""
         return len(t.hole)
+
+    def _hu_open(self, t, seat):
+        """單挑、翻牌前、還沒人加注、輪到小盲（單挑時也是按鈕）：HU_OPEN 適用的情境。"""
+        return self._hand_size(t) == 2 and t.street == 0 and t.current <= t.bb and seat == t.sb_seat
 
     @staticmethod
     def _pre_kind(t, opp):
@@ -573,6 +585,10 @@ class HoldemModule(GameModule):
             share = f"{opponents + 1} 人平分時是 {pct(a['fair'])}"
         points.append((CONDITIONAL, f"在這些假設下，{me}的勝率約 {pct(a['equity'])}（模擬 {SIMS} 次，假設留下來的人都打到攤牌；"
                                     f"{share}）。"))
+        if a.get("hu_open"):
+            inside = "在這個範圍內，所以也考慮加注" if a["hu_top"] <= HU_OPEN else "不在這個範圍內"
+            points.append((CONDITIONAL, f"假設：單挑翻牌前還沒人加注時，小盲就是按鈕、翻牌後最後說話，一般打法會用前 {pct(HU_OPEN)} "
+                                        f"的起手牌直接加注開池（經驗值）；{me}的起手牌約在前 {pct(a['hu_top'])}，{inside}。"))
         return points
 
     def _ev_text(self, ev):
@@ -705,7 +721,8 @@ play_move 的 reason 用繁體中文一句話說明，只能提到工具結果�
         if any(k.startswith(("raise", "allin")) for k in a["ev"]):
             points.append((CONDITIONAL, f"{RAISE_RULE}。"))
         elif a["legal"]["raise"]:
-            points.append((CONDITIONAL, f"{me}的勝率沒有高於平分，引擎不考慮加注（不詐唬）。"))
+            also = f"，起手牌也不在單挑開池的前 {pct(HU_OPEN)}" if a.get("hu_open") else ""
+            points.append((CONDITIONAL, f"{me}的勝率沒有高於平分{also}，引擎不考慮加注（不詐唬）。"))
         action, why = self._decide(t, seat)
         points.append((CONDITIONAL, f"在這些假設下，引擎的選擇是{action_text(action)}（{why}）。"))
         return points
@@ -968,7 +985,10 @@ play_move 的 reason 用繁體中文一句話說明，只能提到工具結果�
         elif played == "fold":
             title = "棄掉了有利的牌"
         elif played in ("check", "call") and best not in raises:
-            title = "少賺了：牌力領先，可以加注讓對手多付" if a["equity"] >= a["fair"] else "錯過了加注的好機會"
+            if a["equity"] >= a["fair"]:
+                title = "少賺了：牌力領先，可以加注讓對手多付"
+            else:  # 勝率沒高於平分卻該加注，只會是單挑小盲開池（HU_OPEN）；原本的標題留給其他來源的分析
+                title = "單挑小盲可以直接加注" if a.get("hu_open") else "錯過了加注的好機會"
         elif played == "call" and best == "fold":
             title = "沒有止損：對手的動作顯示牌可能比你大" if read and read[1] >= 0 else "跟注划不來"
         elif best not in raises:

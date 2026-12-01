@@ -318,6 +318,62 @@ class TableSizeStrategyTests(SimpleTestCase):
         self.assertEqual(MODULE._hand_size(t), 3)
 
 
+class HeadsUpOpenTests(SimpleTestCase):
+    """單挑小盲多半直接加注（使用者選的做法 A，2026-12-01）：單挑時小盲就是按鈕、翻牌後最後說話，一般打法多半加注開池；
+    改前引擎只在勝率高於平分時才考慮加注，小盲 74% 只補到大盲（跛入）。例外只在這個情境，其他地方仍然不詐唬。"""
+
+    def first_actions(self, players, hands=40):
+        result = []
+        for seed in range(hands):
+            t = MODULE.new_state(settings_for(players, seed=500 + seed))
+            result.append((t, MODULE.engine_move(t)["action"]))
+        return result
+
+    def test_small_blind_raises_most_hands_heads_up(self):
+        firsts = self.first_actions(2)
+        raised = sum(a.split()[0] in ("raise", "allin") for _, a in firsts) / len(firsts)
+        self.assertGreaterEqual(raised, 0.6)  # 改前 26%（200 手）
+        # 前 75% 以外的牌不硬加注：還是交給原本的期望值（跛入），不是每手都加
+        self.assertLess(raised, 0.95)
+
+    def test_the_exception_is_only_for_the_unopened_heads_up_small_blind(self):
+        # 三人以上、或單挑大盲面對跛入時，勝率沒高於平分仍然不考慮加注（不詐唬）
+        cases = [t for t, _ in self.first_actions(3, hands=30)]
+        for seed in range(30):
+            t = MODULE.new_state(settings_for(2, seed=500 + seed))
+            cases.append(MODULE.apply(t, "call"))  # 小盲跛入，輪到大盲
+        checked = 0
+        for t in cases:
+            a = MODULE.analysis(t, t.to_act)
+            if a["equity"] < a["fair"]:
+                checked += 1
+                self.assertFalse([k for k in a["ev"] if k.split()[0] in ("raise", "allin")], a["ev"])
+        self.assertGreater(checked, 10)
+
+    def test_the_assumption_is_written_as_conditional(self):
+        seed, t = find_seed(2, lambda t: 0.3 < cards.top_fraction(*t.hole[t.to_act]) <= 0.75
+                            and MODULE.analysis(t, t.to_act)["equity"] < MODULE.analysis(t, t.to_act)["fair"])
+        a = MODULE.analysis(t, t.to_act)
+        self.assertTrue(any(k.startswith("raise") for k in a["ev"]), a["ev"])
+        points = MODULE._candidate_points(t, t.to_act)
+        text = " ".join(p for kind, p in points if kind == CONDITIONAL)
+        self.assertIn("前 75%", text)
+        self.assertIn("經驗值", text)
+        self.assertNotIn("引擎只在勝率高於平分時才考慮加注，不詐唬。", text)  # 例外要寫出來，不能留下和實際相反的說法
+
+    def test_limping_a_good_heads_up_hand_gets_the_heads_up_title(self):
+        # 原本的標題「牌力領先」用在勝率沒高於一半的牌不準確
+        moments = []
+        for seed in range(40):
+            s = settings_for(2, seed=500 + seed)
+            if MODULE.new_state(s).to_act == HUMAN:  # 玩家是小盲，跛入
+                moments += [m for m in MODULE.review(s, ["call"], HUMAN) if m["level"] in ("key", "minor")]
+        for m in moments:
+            if m["title"] == "單挑小盲可以直接加注":
+                self.assertIn("前 75%", " ".join(p["text"] for p in m["points"]))
+        self.assertIn("單挑小盲可以直接加注", {m["title"] for m in moments})
+
+
 class EquityTableTests(TestCase):
     client_class = AdminClient
 
