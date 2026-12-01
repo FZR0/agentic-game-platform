@@ -35,7 +35,7 @@ READ_RULE = ("對手翻牌後下注，假設代表至少一對或聽牌（約 3 
 RAISE_RULE = ("加注的期望值假設每位對手面對加注時，照「底池 ÷（底池＋你加的籌碼）」的比例繼續（至少 20%），"
               "留下來的是範圍裡最強的牌，而且只會有一個人跟；只算到攤牌，不算之後的下注。"
               "引擎只在勝率高於平分時才考慮加注，不詐唬")
-MIN_PLAYERS, MAX_PLAYERS = 2, 10  # 含玩家（使用者決定，2026-10-11）
+MIN_PLAYERS, MAX_PLAYERS = 2, 16  # 含玩家（使用者決定：2026-10-11 是 2–10 人，2026-12-01 放寬到 16 人）
 # 依翻牌前最積極的行動推估對手範圍（起手牌前百分之幾）；翻牌後不再縮小
 RANGES = {"raise": 0.15, "call": 0.35, "check": 0.6, None: 0.5}
 RANGE_TEXT = {"raise": "翻牌前加注過，假設前 15% 的起手牌", "call": "翻牌前跟注過，假設前 35%",
@@ -48,7 +48,24 @@ STYLES = {  # play：翻牌前會玩的起手牌範圍；open：會加注的範�
 }
 STYLE_ORDER = ["tag", "lag", "station", "rock"]
 # 整體評論用的參考：依人數的常見主動入池比例（一般經驗值，不是這盤算出來的）。人越少，該玩的手牌越多
-VPIP_RANGES = [(2, 0.50, 0.80), (4, 0.30, 0.45), (6, 0.20, 0.32), (10, 0.15, 0.25)]
+# 16 人那列是 2026-12-01 照同樣的趨勢補的（原本只列到 10 人），不是查來的
+VPIP_RANGES = [(2, 0.50, 0.80), (4, 0.30, 0.45), (6, 0.20, 0.32), (10, 0.15, 0.25), (16, 0.10, 0.18)]
+
+
+def vpip(n):
+    """n 人桌一般主動入池的比例：VPIP_RANGES 各列的中點，中間的人數線性內插（2026-12-01）。
+    引擎的對手範圍、還沒表態的人留下來的機率、風格機器人的範圍都依它調整，人越少越大。"""
+    points = [(m, (lo + hi) / 2) for m, lo, hi in VPIP_RANGES]
+    n = min(max(n, points[0][0]), points[-1][0])
+    for (a, va), (b, vb) in zip(points, points[1:]):
+        if n <= b:
+            return va + (vb - va) * (n - a) / (b - a)
+    return points[-1][1]
+
+
+def table_factor(n):
+    """n 人桌的範圍要放大或縮小幾倍：以 6 人桌為 1（兩人約 2.5，16 人約 0.54）。"""
+    return vpip(n) / vpip(6)
 CARD_RE = r"(?<![0-9A-Za-z])((?:10|[2-9JQKA])[♠♥♦♣])"
 QUESTION_WORDS = [("棄牌", "fold"), ("蓋牌", "fold"), ("FOLD", "fold"), ("跟注", "call"), ("CALL", "call"),
                   ("過牌", "check"), ("CHECK", "check"), ("全下", "allin"), ("ALLIN", "allin"), ("ALL-IN", "allin"),
@@ -96,7 +113,7 @@ class HoldemModule(GameModule):
     default_steps = 3
     board_script = "holdem/board.js"
     icon = "holdem/icon.svg"
-    tagline = "2–10 人無限注，盲注 10／20。分析會算出勝率與期望值。"
+    tagline = "2–16 人無限注，盲注 10／20。分析會算出勝率與期望值。"
     rules = [
         {"title": "目標", "items": ["用手上的兩張底牌，加上桌面的五張公共牌，組出最好的五張牌，贏下底池裡的籌碼。",
                                   "一場牌局會打很多手牌，你可以一直玩到想停為止。"]},
@@ -118,7 +135,7 @@ class HoldemModule(GameModule):
                                              "兩對、一對、高牌。",
                                              "牌型一樣時比點數，再比剩下的牌（踢腳）；完全一樣就平分底池。花色不分大小。"]},
         {"title": "這個牌桌", "items": ["你固定坐 1 號位，按鈕每手輪流移動，所以每個位置都會輪到。",
-                                     "可以設定人數 2–10 人、起始籌碼、AI 組成（1 位會查證思考的 Agent 加上不同風格的機器人，或全部都是 Agent）。",
+                                     "可以設定人數 2–16 人、起始籌碼、AI 組成（1 位會查證思考的 Agent 加上不同風格的機器人，或全部都是 Agent）。",
                                      "你輸光、其他人都輸光，或你按「離場」時，牌局結束。離場會帶走目前的籌碼；一手牌進行中離場等於先棄牌。",
                                      "和朋友真人對戰時，1 號位以外的人也能按「離場」：放棄剩下的籌碼、算輸，牌局由其他人繼續；一手牌進行中要輪到你才能離場，先棄牌。",
                                      "AI 看不到你的底牌，它只知道自己的牌、公共牌和大家做過的動作。"]},
@@ -730,7 +747,8 @@ play_move 的 reason 用繁體中文一句話說明，只能提到工具結果�
 
     def _vpip_verdict(self, settings, rate):
         players = settings.get("players", 6)
-        low, high = next((lo, hi) for n, lo, hi in VPIP_RANGES if players <= n)
+        # 找不到（超過最後一列）時用最後一列；原本只列到 10 人，11 人以上會出錯（2026-12-01）
+        low, high = next(((lo, hi) for n, lo, hi in VPIP_RANGES if players <= n), VPIP_RANGES[-1][1:])
         return players, low, high, "loose" if rate > high else "tight" if rate < low else "normal"
 
     def overall_points(self, settings, actions, human_seat):

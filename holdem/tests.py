@@ -162,18 +162,18 @@ class RuleTests(SimpleTestCase):
         self.assertIn("沒人跟注的 50 退回給玩家（1 號位）", t.hand_result)
         self.assertNotIn("玩家（1 號位）以", t.hand_result)
 
-    def test_two_to_ten_players_and_a_full_table_plays_out(self):
-        # 使用者要求 2 到 10 人（含玩家）；10 人桌要發得出 20 張不重複的底牌，打到攤牌籌碼不能多也不能少
-        for bad in (1, 11):
-            with self.assertRaisesRegex(ValueError, "2 到 10 人"):
+    def test_two_to_sixteen_players_and_a_full_table_plays_out(self):
+        # 使用者要求 2 到 16 人（含玩家，2026-12-01 從 10 人放寬）；16 人桌要發得出 32 張不重複的底牌，打到攤牌籌碼不能多也不能少
+        for bad in (1, 17):
+            with self.assertRaisesRegex(ValueError, "2 到 16 人"):
                 MODULE.clean_settings({"players": bad})
-        t = MODULE.new_state(settings_for(10, seed=3))
+        t = MODULE.new_state(settings_for(16, seed=3))
         dealt = [c for hole in t.hole.values() for c in hole]
-        self.assertEqual((len(set(dealt)), len(t.roles)), (20, 10))
+        self.assertEqual((len(set(dealt)), len(t.roles)), (32, 16))
         while not t.hand_over:
             t = MODULE.apply(t, "check" if t.legal()["check"] else "call")
-        self.assertEqual(len(set(dealt + t.board)), 25)
-        self.assertEqual(sum(t.stacks.values()), 10 * 1000)
+        self.assertEqual(len(set(dealt + t.board)), 37)
+        self.assertEqual(sum(t.stacks.values()), 16 * 1000)
 
     def test_leaving_between_hands_takes_the_current_chips(self):
         # 使用者要求可以離場：帶走目前的籌碼、牌局結束，之後不能再有任何行動
@@ -202,6 +202,25 @@ class RuleTests(SimpleTestCase):
         t = MODULE.new_state(settings_for(3))
         t.hand_over, t.stacks = True, {1: 0, 2: 1700, 3: 1300}
         self.assertEqual(MODULE.outcome(t), (2, False))
+
+
+class TableSizeTests(SimpleTestCase):
+    """依人數的入池經驗值（2026-12-01）：人越少該玩越多牌。引擎範圍、機器人、整體評論共用這一份。"""
+
+    def test_vpip_is_the_midpoint_and_falls_as_the_table_grows(self):
+        from .module import table_factor, vpip
+        self.assertAlmostEqual(vpip(2), 0.65)
+        self.assertAlmostEqual(vpip(6), 0.26)
+        self.assertAlmostEqual(vpip(16), 0.14)
+        self.assertAlmostEqual(vpip(8), (0.26 + 0.20) / 2)  # 中間的人數線性內插
+        rates = [vpip(n) for n in range(2, 17)]
+        self.assertEqual(rates, sorted(rates, reverse=True))
+        self.assertAlmostEqual(table_factor(6), 1.0)
+
+    def test_overall_comment_works_above_ten_players(self):
+        # 原本的查表只到 10 人，11 人以上會找不到而出錯
+        players, low, high, verdict = MODULE._vpip_verdict({"players": 12}, 0.5)
+        self.assertEqual((players, low, high, verdict), (12, 0.10, 0.18, "loose"))
 
 
 class EquityTableTests(TestCase):
