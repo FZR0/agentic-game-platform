@@ -1306,6 +1306,9 @@ async function newGame() {
     const data = await api("games/", { seat: state.human, settings, ...agentOptions() });
     state.gameId = data.game.id;
     state.frames = [data.frame];
+    // 先畫出伺服器的開局（2026-12-01）：原本只有 AI 有行動時 applyAiMoves 才會重畫，撲克輪到玩家先行動時
+    // 畫面一直停在 emptyFrame 的「發牌中…」，狀態列卻已經寫「輪到你下」
+    draw();
     await applyAiMoves(data.ai_moves);
     statusAfterMove(data.game);
   } catch (err) {
