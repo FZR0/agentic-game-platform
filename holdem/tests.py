@@ -37,6 +37,26 @@ def fake_chat(*replies):
 
 
 class CardTests(SimpleTestCase):
+    # 還沒表態的對手不一定留下來（2026-12-01）：equity_vs 的 stay 是每位對手留下來的機率
+
+    def test_equity_with_everyone_staying_is_unchanged(self):
+        # stay 全部 1.0 要和原本完全一樣，否則所有舊的分析數字都會變
+        hole, r = ["As", "Ad"], cards.limit_range({"As", "Ad"}, 0.5)
+        a = cards.equity_vs(hole, [], [r, r], 300, random.Random(5))
+        b = cards.equity_vs(hole, [], [r, r], 300, random.Random(5), stay=[1.0, 1.0])
+        self.assertEqual(a, b)
+
+    def test_an_opponent_who_never_stays_does_not_lower_equity(self):
+        # 一定會棄牌的對手不能把勝率拉低
+        hole, r = ["7c", "2d"], cards.limit_range({"7c", "2d"}, 0.5)
+        alone = cards.equity_vs(hole, [], [r], 400, random.Random(9))
+        with_ghost = cards.equity_vs(hole, [], [r, r], 400, random.Random(9), stay=[1.0, 0.0])
+        self.assertAlmostEqual(alone, with_ghost, delta=0.05)
+
+    def test_nobody_staying_means_you_win(self):
+        r = cards.limit_range({"7c", "2d"}, 0.5)
+        self.assertEqual(cards.equity_vs(["7c", "2d"], [], [r, r], 50, random.Random(1), stay=[0.0, 0.0]), 1.0)
+
     def test_hand_categories_rank_in_order(self):
         hands = [
             "As Kd 9c 7h 4s 3d 2c",  # 高牌
