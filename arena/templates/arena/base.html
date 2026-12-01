@@ -18,14 +18,21 @@
     </nav>
     <div class="account-bar">
       {% if user.is_authenticated %}
-        <span class="account-name">{{ viewer_name }}</span>
-        {% if not user.has_usable_password %}{# 遊客：沒有密碼，登出後就回不來 #}
-          <a href="{% url 'upgrade' %}">設定帳號密碼</a>
-          <form method="post" action="{% url 'logout' %}" onsubmit="return confirm('確定要登出嗎？遊客沒有密碼，登出後就回不到這個身分，下過的對局也看不到了。想保留的話按「取消」，先設定帳號密碼。')">{% csrf_token %}<button type="submit">登出</button></form>
-        {% else %}
-        {# Django 5 的登出只接受 POST #}
-        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">登出</button></form>
-        {% endif %}
+      {% comment %}帳號選單（2026-12-01 使用者要求整理前端）：原本名稱、設定帳號密碼、登出直接排在頂端列，手機上擠成兩排。
+        頭像是名稱的第一個字；手機上只顯示頭像，名稱仍留給螢幕閱讀器。點選單外面或按 Esc 收起（下面的小段 JS）{% endcomment %}
+      <details class="account-menu">
+        <summary><span class="avatar{% if not user.has_usable_password %} guest{% endif %}" aria-hidden="true">{{ viewer_name|first }}</span><span class="account-name">{{ viewer_name }}</span></summary>
+        <div class="popover account-popover">
+          <p class="account-full">目前登入：{{ viewer_name }}</p>
+          {% if not user.has_usable_password %}{# 遊客：沒有密碼，登出後就回不來 #}
+          <a class="menu-item" href="{% url 'upgrade' %}">設定帳號密碼</a>
+          <form method="post" action="{% url 'logout' %}" onsubmit="return confirm('確定要登出嗎？遊客沒有密碼，登出後就回不到這個身分，下過的對局也看不到了。想保留的話按「取消」，先設定帳號密碼。')">{% csrf_token %}<button type="submit" class="menu-item">登出</button></form>
+          {% else %}
+          {# Django 5 的登出只接受 POST #}
+          <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="menu-item">登出</button></form>
+          {% endif %}
+        </div>
+      </details>
       {% else %}
         <a href="{% url 'login' %}">登入</a><a href="{% url 'signup' %}">註冊</a>
       {% endif %}
@@ -52,6 +59,14 @@
       if (event.defaultPrevented) return;  // 例如登出的確認框按了取消
       const buttons = event.target.querySelectorAll("button[type=submit], button:not([type])");
       setTimeout(() => buttons.forEach((b) => { b.disabled = true; }), 0);
+    });
+    // 帳號選單：點選單外面或按 Esc 收起（2026-12-01）
+    document.addEventListener("click", (event) => {
+      document.querySelectorAll("details.account-menu[open]").forEach((menu) => { if (!menu.contains(event.target)) menu.open = false; });
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      document.querySelectorAll("details.account-menu[open]").forEach((menu) => { menu.open = false; menu.querySelector("summary").focus(); });
     });
     // 按上一頁回到這頁時（瀏覽器保留了整頁），按鈕要能再按
     window.addEventListener("pageshow", (event) => {

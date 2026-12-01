@@ -229,6 +229,22 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .account-bar { display: flex; align-items: center; gap: 8px; }
 .account-bar a { color: var(--muted); font-weight: 600; text-decoration: none; padding: 7px 10px; }
 .account-name { color: var(--muted); font-weight: 600; }
+/* 帳號選單（2026-12-01）：頭像＋名稱，點開是登入身分、設定帳號密碼（遊客）、登出 */
+.account-menu { position: relative; }
+.account-menu > summary { display: flex; align-items: center; gap: 8px; width: auto; padding: 3px 12px 3px 3px;
+  border: 1px solid var(--border); border-radius: 999px; list-style: none; }
+.account-menu > summary::-webkit-details-marker { display: none; }
+.account-menu > summary:hover, .account-menu[open] > summary { background: var(--panel-2); }
+.account-menu > summary .account-name { color: var(--text); }
+.avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent); font-size: 0.9rem; font-weight: 700; }
+.avatar.guest { outline: 1.5px dashed var(--accent); outline-offset: -1.5px; } /* 遊客：虛線，提醒還沒設定密碼 */
+.account-popover { width: min(260px, calc(100vw - 24px)); padding: 6px; }
+.account-full { margin: 6px 10px 8px; color: var(--muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.menu-item { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--text); font-size: 0.9375rem; font-weight: 600; text-align: left; text-decoration: none; }
+.menu-item:hover { background: var(--panel-2); }
+button.menu-item:hover:not(:disabled) { border-color: transparent; }
 .account-form { display: grid; gap: 12px; max-width: 360px; }
 .account-form label { display: grid; gap: 4px; font-weight: 600; }
 .account-form input { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border-strong);
@@ -863,7 +879,15 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 
   /* 首頁等頁面的導覽列：只留標誌 */
   .site-bar .brand-text { display: none; }
-  .site-nav a { padding: 7px 10px; }
+  /* 標誌、四個頁面和頭像排成一排（2026-12-01）：375px 寬剛好放得下 */
+  .site-bar { gap: 8px; }
+  .site-nav { gap: 2px; }
+  .site-nav a { padding: 7px 8px; font-size: 0.9375rem; }
+  /* 帳號選單只顯示頭像；名稱用視覺隱藏留給螢幕閱讀器。選單改以整條頂端列定位（同其他下拉面板） */
+  .account-menu { position: static; }
+  .account-menu > summary { padding: 3px; }
+  .account-menu > summary .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .account-popover { left: auto; right: 12px; width: min(260px, calc(100vw - 24px)); }
 
   /* 遊戲卡片改成橫的：左邊圖、右邊名稱，按鈕在下面 */
   .game-list { grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -1001,3 +1025,5 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 /* 房間大廳的操作（2026-11-15）：小按鈕與「換到…」選單 */
 .room-card .room-action { padding: 2px 8px; font-size: 0.82rem; border-radius: 999px; }
 .room-card .room-action.danger:hover:not(:disabled) { border-color: var(--warn); color: var(--warn); }
+/* 更窄的手機（370px 以下，例如 360px 的 Android）：拿掉頂端列的標誌（「首頁」連結就是回首頁），讓頁面和頭像仍排在同一排 */
+@media (max-width: 370px) { .site-bar .brand { display: none; } }

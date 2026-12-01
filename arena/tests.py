@@ -2260,6 +2260,25 @@ class GuestTests(TestCase):
         self.assertFalse(guest.has_usable_password())  # 沒有密碼：別人不能用這個名稱登入
         self.assertEqual(LoginRecord.objects.get(user=guest).ip, "203.0.113.40")
 
+    def account_menu(self, client):
+        page = client.get("/").content.decode()
+        return page.split('class="account-menu"')[1].split("</details>")[0]
+
+    def test_account_actions_sit_in_the_account_menu(self):
+        # 手機上頂端列擠成兩排（2026-12-01）：帳號的動作收進選單；遊客登出前仍要先確認，否則一按就回不到這個身分
+        client, _, _ = self.enter_as_guest()
+        menu = self.account_menu(client)
+        self.assertIn('href="/accounts/upgrade/"', menu)
+        self.assertIn("遊客沒有密碼", menu)
+        self.assertIn('<span class="account-name">小遊（遊客）</span>', menu)
+
+    def test_members_get_no_upgrade_link(self):
+        client = Client()
+        client.force_login(User.objects.create_user("member", password="x"))
+        menu = self.account_menu(client)
+        self.assertNotIn('href="/accounts/upgrade/"', menu)
+        self.assertIn('action="/accounts/logout/"', menu)
+
     def test_an_invite_link_still_leads_to_the_join_page(self):
         _, response, _ = self.enter_as_guest(data={"next": "/join/ABCDEF/"})
         self.assertRedirects(response, "/join/ABCDEF/", fetch_redirect_response=False)
