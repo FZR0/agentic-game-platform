@@ -36,10 +36,9 @@ RAISE_RULE = ("加注的期望值假設每位對手面對加注時，照「底�
               "留下來的是範圍裡最強的牌，而且只會有一個人跟；只算到攤牌，不算之後的下注。"
               "引擎只在勝率高於平分時才考慮加注，不詐唬")
 MIN_PLAYERS, MAX_PLAYERS = 2, 16  # 含玩家（使用者決定：2026-10-11 是 2–10 人，2026-12-01 放寬到 16 人）
-# 依翻牌前最積極的行動推估對手範圍（起手牌前百分之幾）；翻牌後不再縮小
-RANGES = {"raise": 0.15, "call": 0.35, "check": 0.6, None: 0.5}
-RANGE_TEXT = {"raise": "翻牌前加注過，假設前 15% 的起手牌", "call": "翻牌前跟注過，假設前 35%",
-              "check": "翻牌前只有過牌，假設前 60%", None: "翻牌前還沒表態，假設前 50%"}
+# 依翻牌前最積極的行動推估對手範圍（起手牌前百分之幾）；翻牌後不再縮小。
+# 加注、跟注是 6 人桌的基準，依人數乘 table_factor（2026-12-01）；還沒表態用 vpip(n)；只有過牌（大盲免費看牌）不縮放
+RANGES = {"raise": 0.15, "call": 0.35, "check": 0.6}
 STYLES = {  # play：翻牌前會玩的起手牌範圍；open：會加注的範圍；raise_at：加注門檻倍率；call_margin：跟注時放寬的勝率
     "tag": {"name": "緊兇", "play": 0.20, "open": 0.12, "raise_at": 1.0, "call_margin": 0.0, "bluff": 0.0},
     "lag": {"name": "鬆兇", "play": 0.40, "open": 0.25, "raise_at": 0.8, "call_margin": 0.05, "bluff": 0.25},
@@ -66,6 +65,25 @@ def vpip(n):
 def table_factor(n):
     """n 人桌的範圍要放大或縮小幾倍：以 6 人桌為 1（兩人約 2.5，16 人約 0.54）。"""
     return vpip(n) / vpip(6)
+
+
+def range_limit(kind, n):
+    """翻牌前最積極的行動是 kind 的對手，在 n 人桌假設拿前百分之幾的起手牌。"""
+    if kind == "check":
+        return RANGES["check"]
+    if kind is None:
+        return vpip(n)
+    return min(1.0, RANGES[kind] * table_factor(n))
+
+
+def range_text(kind, n):
+    """分析依據裡的範圍假設（條件式計算）。"""
+    if kind == "check":
+        return f"翻牌前只有過牌，假設前 {pct(RANGES['check'])}"
+    if kind is None:
+        return f"翻牌前還沒表態：{n} 人桌一般約 {pct(vpip(n))} 的人會玩，假設只有這個機率會留下來，留下來的話是前 {pct(vpip(n))}"
+    word = {"raise": "加注", "call": "跟注"}[kind]
+    return f"翻牌前{word}過，以 {n} 人桌來說假設前 {pct(range_limit(kind, n))} 的起手牌"
 CARD_RE = r"(?<![0-9A-Za-z])((?:10|[2-9JQKA])[♠♥♦♣])"
 QUESTION_WORDS = [("棄牌", "fold"), ("蓋牌", "fold"), ("FOLD", "fold"), ("跟注", "call"), ("CALL", "call"),
                   ("過牌", "check"), ("CHECK", "check"), ("全下", "allin"), ("ALLIN", "allin"), ("ALL-IN", "allin"),
@@ -376,12 +394,15 @@ class HoldemModule(GameModule):
 
     def analysis(self, t, seat, sims=SIMS):
         """seat 這一步的分析：勝率、底池、每個選擇的期望值（相對於棄牌，平均每次多賺或少虧的籌碼）與最好的選擇。"""
-        key = (t.seed, tuple(t.actions), seat, sims)
+        key = (t.seed, t.players, tuple(t.actions), seat, sims)  # 含人數：同一個種子的不同人數牌桌不能共用（2026-12-01）
         if key not in self._cache:
             opponents = [s for s in t.in_hand() if s != seat]
             rng = random.Random(f"{t.seed}:{len(t.actions)}:{seat}:{sims}")
-            ranges = [r for r in (self._opponent_range(t, seat, o) for o in opponents) if r]
-            eq = cards.equity_vs(t.hole[seat], t.board, ranges, sims, rng)
+            # 還沒表態的對手只有 vpip(n) 的機率留下來（2026-12-01）；其他對手一定在
+            pairs = [(r, self._stay(t, o)) for r, o in ((self._opponent_range(t, seat, o), o) for o in opponents) if r]
+            ranges, stay = [r for r, _ in pairs], [p for _, p in pairs]
+            eq = cards.equity_vs(t.hole[seat], t.board, ranges, sims, rng, stay=stay)
+            expected = sum(self._stay(t, o) for o in opponents)  # 預期留下來的對手數
             L = t.legal(seat)
             pot, to_call = t.pot(), L["to_call"]
             ev = {}
@@ -391,7 +412,7 @@ class HoldemModule(GameModule):
                 ev["check"] = eq * pot
             if L["call"]:
                 ev["call"] = eq * (pot + to_call) - to_call
-            fair = 1 / (len(opponents) + 1)
+            fair = 1 / (expected + 1)
             # 只在牌力領先（勝率高於平分）時考慮加注：要的是讓對手多付錢，不是詐唬（單街模型會高估詐唬）
             for target in (self._raise_targets(t, seat) if eq >= fair else []):
                 ev[self._raise_action(t, seat, target)] = self._raise_ev(t, seat, target, sims)
@@ -400,11 +421,29 @@ class HoldemModule(GameModule):
                 "equity": eq, "pot": pot, "to_call": to_call, "legal": L, "ev": ev, "best": best,
                 "pot_odds": to_call / (pot + to_call) if to_call else 0.0,
                 "ev_call": eq * (pot + to_call) - to_call,
-                "fair": fair,
+                "fair": fair, "expected": expected,
             }
             while len(self._cache) > 512:
                 self._cache.popitem(last=False)
         return self._cache[key]
+
+    @staticmethod
+    def _hand_size(t):
+        """這一手牌發到牌的人數（開放牌桌有空位、有人輸光時和人數設定不同）。"""
+        return len(t.hole)
+
+    @staticmethod
+    def _pre_kind(t, opp):
+        """推估範圍用的翻牌前動作。還沒人加注時，還沒表態的大盲可以免費看翻牌，當成「只有過牌」：
+        一定留下來、前 60%（2026-12-01：原本把他當成多半會棄牌，跟注的期望值被高估，人少時引擎幾乎每手都跟）。"""
+        kind = t.pre.get(opp)
+        if kind is None and t.street == 0 and opp == t.bb_seat and t.current <= t.bb:
+            return "check"
+        return kind
+
+    def _stay(self, t, opp):
+        """opp 留下來的機率：翻牌前還沒表態的人依人數只有 vpip(n)，其他人一定在（2026-12-01）。"""
+        return vpip(self._hand_size(t)) if t.street == 0 and self._pre_kind(t, opp) is None else 1.0
 
     def _reads(self, t, opp):
         """對手這手牌翻牌後的下注、加注、跟注：[(第幾條街, 動作種類)]。"""
@@ -415,9 +454,9 @@ class HoldemModule(GameModule):
 
         只排除 seat 看得到的牌（自己的底牌、公共牌），所以結果和 opp 實際拿什麼無關。
         """
-        key = ("range", t.seed, len(t.actions), seat, opp, reads)
+        key = ("range", t.seed, t.players, len(t.actions), seat, opp, reads)
         if key not in self._cache:
-            limit = RANGES[t.pre.get(opp)]
+            limit = range_limit(self._pre_kind(t, opp), self._hand_size(t))
             actions = self._reads(t, opp) if reads else []
             boards = {1: t.board[:3], 2: t.board[:4], 3: t.board[:5]}
 
@@ -434,7 +473,7 @@ class HoldemModule(GameModule):
 
     def _continuing(self, t, seat, opp, fraction):
         """opp 面對加注時繼續的牌：範圍裡最強的 fraction（依權重計算）。"""
-        key = ("sorted", t.seed, len(t.actions), seat, opp)
+        key = ("sorted", t.seed, t.players, len(t.actions), seat, opp)
         if key not in self._cache:
             r = self._opponent_range(t, seat, opp)
             if not r:
@@ -479,7 +518,7 @@ class HoldemModule(GameModule):
 
     def _raise_ev(self, t, seat, target, sims=SIMS):
         """加注到 target 的期望值（假設見 RAISE_RULE）：對手全棄就贏下底池，有人跟就打到攤牌。"""
-        key = ("raise", t.seed, len(t.actions), seat, target, sims)
+        key = ("raise", t.seed, t.players, len(t.actions), seat, target, sims)
         if key not in self._cache:
             pot, cost = t.pot(), target - t.bet[seat]
             responders = [o for o in t.in_hand() if o != seat and o not in t.allin]
@@ -514,19 +553,26 @@ class HoldemModule(GameModule):
 
     def _assumption_points(self, t, seat, a):
         me = t.label(seat)
-        parts, any_reads = [], False
+        n = self._hand_size(t)
+        groups, any_reads = {}, False  # 假設一樣的對手寫在一起（16 人桌一個一個列太長，2026-12-01）
         for o in t.in_hand():
             if o == seat:
                 continue
             reads = self._reads(t, o)
             any_reads = any_reads or bool(reads)
             said = "、".join(f"{STREETS[street]}{READ_WORDS[kind]}" for street, kind in reads)
-            parts.append(f"{t.label(o)}{RANGE_TEXT[t.pre.get(o)]}" + (f"，翻牌後{said}" if said else ""))
+            groups.setdefault(range_text(self._pre_kind(t, o), n) + (f"，翻牌後{said}" if said else ""), []).append(t.label(o))
+        parts = [f"{'、'.join(who)}{text}" for text, who in groups.items()]
         points = [(CONDITIONAL, f"假設：{'；'.join(parts) or '沒有對手'}。")]
         if any_reads:
             points.append((CONDITIONAL, f"判斷對手牌力：{READ_RULE}。"))
-        points.append((CONDITIONAL, f"在這些假設下，{me}的勝率約 {pct(a['equity'])}（模擬 {SIMS} 次，假設大家都打到攤牌；"
-                                    f"{len(t.in_hand())} 人平分時是 {pct(a['fair'])}）。"))
+        opponents = len(t.in_hand()) - 1
+        if a["expected"] < opponents:  # 有還沒表態、不一定留下來的對手
+            share = f"預期約 {a['expected']:.1f} 位對手留下來，平分時約 {pct(a['fair'])}"
+        else:
+            share = f"{opponents + 1} 人平分時是 {pct(a['fair'])}"
+        points.append((CONDITIONAL, f"在這些假設下，{me}的勝率約 {pct(a['equity'])}（模擬 {SIMS} 次，假設留下來的人都打到攤牌；"
+                                    f"{share}）。"))
         return points
 
     def _ev_text(self, ev):
@@ -549,7 +595,10 @@ class HoldemModule(GameModule):
             top = cards.top_fraction(*hole)
             points.append((ESTIMATE, f"{name}的起手牌 {cards.show_all(hole)}，依陳氏公式約在所有起手牌的前 {pct(top)}。"))
             raised = t.current > t.bb
-            open_at, play_at = (style["open"] * 0.4, style["play"] * 0.6) if raised else (style["open"], style["play"])
+            # 範圍依人數縮放（2026-12-01）：人越少玩越多牌
+            f = table_factor(self._hand_size(t))
+            base_open, base_play = min(0.95, style["open"] * f), min(0.95, style["play"] * f)
+            open_at, play_at = (base_open * 0.4, base_play * 0.6) if raised else (base_open, base_play)
             target = self._raise_target(t, seat, 1.0) if top <= open_at else None
             if target:
                 action = self._raise_action(t, seat, target)
