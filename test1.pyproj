@@ -137,6 +137,7 @@
     <Content Include="arena\static\arena\style.css" />
     <Content Include="arena\static\arena\vendor\qrcode.js" />
     <Content Include="arena\templates\arena\_ai_problem.html" />
+    <Content Include="arena\templates\arena\_fonts.html" />
     <Content Include="arena\templates\arena\_game_row.html" />
     <Content Include="arena\templates\arena\_how_to_use.html" />
     <Content Include="arena\templates\arena\_icons.html" />
