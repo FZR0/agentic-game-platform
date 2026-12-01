@@ -232,7 +232,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .account-bar a { color: var(--muted); font-weight: 600; text-decoration: none; padding: 7px 10px; }
 .account-name { color: var(--muted); font-weight: 600; }
 /* 帳號選單（2026-12-01）：頭像＋名稱，點開是登入身分、設定帳號密碼（遊客）、登出 */
-.account-menu { position: relative; }
+/* 全站的 details 樣式（「查看電腦分析原文」那類展開區）是小字、灰色、上邊距 6px，帳號選單不要吃到：頂端列原本因此高了 4px */
+.account-menu { position: relative; margin: 0; color: var(--text); font-size: 0.9375rem; }
 .account-menu > summary { display: flex; align-items: center; gap: 8px; width: auto; padding: 3px 12px 3px 3px;
   border: 1px solid var(--border); border-radius: 999px; list-style: none; }
 .account-menu > summary::-webkit-details-marker { display: none; }
@@ -514,6 +515,8 @@ h1, h2, .game-name, .brand-text { font-family: var(--font-heading); letter-spaci
   }
   .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)) > :is(.coach, .room-panel) { grid-column: 1; }
   .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)) > .board-area { grid-column: 2; grid-row: span 2; }
+  /* 有提示列時教練欄的起點被往下推約 56px（提示列 40px＋列距），高度也扣掉，剛打開頁面時下緣才不會超出視窗 */
+  .app:has(> .notices > :not([hidden])) > .coach { height: calc(100vh - 156px); }
   /* AI 教練和房間面板同時出現（從「對戰紀錄」打開房間裡的復盤）時上下疊，教練不再撐滿整個視窗高 */
   .app:has(> .room-panel > :not([hidden], dialog)) > .coach { position: static; height: 70vh; }
 }
