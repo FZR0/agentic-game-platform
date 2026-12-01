@@ -11,6 +11,9 @@ window.GameBoard = (() => {
   const H = 540; // 牌桌最下面的座位到 y≈505 為止；比棋盤矮，動作按鈕才不會被擠到視窗外
   const CENTER = [320, 290];
   const RADIUS = [255, 185];
+  // 11–16 人（2026-12-01）：座位排在大一點的橢圓上、用精簡座位卡，才排得下又不出界
+  const BIG_TABLE = 10;
+  const RADIUS_BIG = [268, 228]; // 搭配 74×36 的座位卡、別人的牌 0.42 倍：11–16 人量過不重疊、不出界
 
   const rankText = (card) => (card[0] === "T" ? "10" : card[0]);
   // 說明中的「A♠」「10♦」→ 內部記法 "As"、"Td"
@@ -73,7 +76,8 @@ window.GameBoard = (() => {
 
   function seatPosition(i, n) {
     const angle = Math.PI / 2 + (i * 2 * Math.PI) / n; // 1 號位（玩家）在正下方，順時針排列
-    return [CENTER[0] + RADIUS[0] * Math.cos(angle), CENTER[1] + RADIUS[1] * Math.sin(angle)];
+    const [rx, ry] = n > BIG_TABLE ? RADIUS_BIG : RADIUS;
+    return [CENTER[0] + rx * Math.cos(angle), CENTER[1] + ry * Math.sin(angle)];
   }
 
   // ---- 動畫 ----
@@ -274,7 +278,8 @@ window.GameBoard = (() => {
 
     // 座位：底牌一律放在自己座位框的正上方，不伸進牌桌中間，才不會擋到公共牌與底池
     const n = frame.seats.length;
-    const [bw, bh] = n > 6 ? [124, 52] : [132, 60];
+    const big = n > BIG_TABLE; // 11–16 人：精簡座位卡（10 人以下照舊）
+    const [bw, bh] = big ? [74, 36] : n > 6 ? [124, 52] : [132, 60];
     const places = {};
     const won = frame.hand_over && !(before && before.hand_over); // 這一步剛結束這手牌
     const me = mySeat(frame);
@@ -291,7 +296,7 @@ window.GameBoard = (() => {
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = "#f1f3f4";
-        ctx.font = `${n > 6 ? 12 : 13}px system-ui, sans-serif`;
+        ctx.font = `${big ? 10 : n > 6 ? 12 : 13}px system-ui, sans-serif`;
         ctx.fillText(`${s.seat} 號位　空位`, x, y, bw - 8);
         ctx.globalAlpha = 1;
         return;
@@ -319,8 +324,8 @@ window.GameBoard = (() => {
       ctx.strokeStyle = s.won ? "#fbbc04" : turn ? "#f9ab00" : "#555555";
       ctx.stroke();
       ctx.fillStyle = turn ? "#202124" : "#f1f3f4";
-      const size = n > 6 ? 12 : 13;
-      const line = n > 6 ? 14 : 16;
+      const size = big ? 10 : n > 6 ? 12 : 13;
+      const line = big ? 11 : n > 6 ? 14 : 16;
       ctx.font = `bold ${size}px system-ui, sans-serif`;
       ctx.fillText([s.name, s.role].filter(Boolean).join("　"), x, y - line, bw - 8);
       ctx.font = `${size}px system-ui, sans-serif`;
@@ -338,7 +343,7 @@ window.GameBoard = (() => {
         ctx.fillStyle = s.won ? "#e37400" : turn ? "#5f6368" : "#fde68a";
         ctx.fillText(status, x, y + line, bw - 8);
       }
-      const scale = s.seat === me ? 1 : n > 6 ? 0.6 : 0.75; // 別人的牌畫小一點
+      const scale = s.seat === me ? 1 : big ? 0.42 : n > 6 ? 0.6 : 0.75; // 別人的牌畫小一點
       const [w, h] = [40 * scale, 56 * scale];
       const top = y - bh / 2 - 3 - h;
       s.cards.forEach((code, k) => card(ctx, x - w - 2 + k * (w + 4), top, code, code && code === spot, scale));
@@ -357,11 +362,11 @@ window.GameBoard = (() => {
       if (s.button) {
         const [dx, dy] = [x + bw / 2 + 4, y - bh / 2 + 4];
         ctx.beginPath();
-        ctx.arc(dx, dy, 11, 0, Math.PI * 2);
+        ctx.arc(dx, dy, big ? 7 : 11, 0, Math.PI * 2);
         ctx.fillStyle = "#ffffff";
         ctx.fill();
         ctx.fillStyle = "#202124";
-        ctx.font = "bold 12px system-ui, sans-serif";
+        ctx.font = `bold ${big ? 9 : 12}px system-ui, sans-serif`;
         ctx.fillText("D", dx, dy + 1);
       }
       // 剛行動的座位閃一下
