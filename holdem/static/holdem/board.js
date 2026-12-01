@@ -161,13 +161,24 @@ window.GameBoard = (() => {
   function chip(ctx, x, y, amount, alpha) {
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.beginPath();
-    ctx.arc(x, y, 9, 0, Math.PI * 2);
-    ctx.fillStyle = "#fbbc04";
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = "#b06000";
-    ctx.stroke();
+    // 一小疊籌碼（2026-12-01 牌桌質感）：三層往上錯開，每層有白色邊紋
+    for (let k = 2; k >= 0; k--) {
+      const cy = y + k * 3;
+      ctx.beginPath();
+      ctx.arc(x, cy, 9, 0, Math.PI * 2);
+      ctx.fillStyle = "#fbbc04";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#b06000";
+      ctx.stroke();
+      ctx.setLineDash([3, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.beginPath();
+      ctx.arc(x, cy, 6.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 13px system-ui, sans-serif";
     ctx.textAlign = "left";
@@ -185,20 +196,55 @@ window.GameBoard = (() => {
     ctx.restore();
   }
 
+  // 牌桌（2026-12-01 牌桌質感）：四周暗一點的背景、中間亮邊緣暗的絨布、木頭桌緣加一圈亮邊、絨布上一圈淡淡的壓線
+  function drawTable(ctx) {
+    const [cx, cy] = CENTER;
+    const [rx, ry] = [RADIUS[0] - 30, RADIUS[1] - 30];
+    const room = ctx.createRadialGradient(cx, cy, 60, cx, cy, W * 0.62);
+    room.addColorStop(0, "#26332c");
+    room.addColorStop(1, "#141b17");
+    ctx.fillStyle = room;
+    ctx.fillRect(0, 0, W, H);
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.55)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 8;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx + 7, ry + 7, 0, 0, Math.PI * 2);
+    const wood = ctx.createLinearGradient(0, cy - ry, 0, cy + ry);
+    wood.addColorStop(0, "#8a5a2b");
+    wood.addColorStop(1, "#5c3a1a");
+    ctx.fillStyle = wood;
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx + 6, ry + 6, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx - 6, ry - 6, 0, 0, Math.PI * 2);
+    const felt = ctx.createRadialGradient(cx, cy - 20, 20, cx, cy, rx);
+    felt.addColorStop(0, "#2a9a5c");
+    felt.addColorStop(1, "#16603a");
+    ctx.fillStyle = felt;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(0,0,0,0.3)";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx - 34, ry - 30, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    ctx.stroke();
+  }
+
   function render(canvas, view, elapsed) {
     const { frame } = view;
     if (canvas.height !== H) canvas.height = H; // 改高度會清空畫布，只在不同時才設
     const ctx = canvas.getContext("2d");
     const spot = codeOf(view.spot);
-    ctx.fillStyle = "#1f2a24";
-    ctx.fillRect(0, 0, W, H);
-    ctx.beginPath();
-    ctx.ellipse(CENTER[0], CENTER[1], RADIUS[0] - 30, RADIUS[1] - 30, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#1e7a46";
-    ctx.fill();
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = "#6b4423";
-    ctx.stroke();
+    drawTable(ctx);
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -217,9 +263,11 @@ window.GameBoard = (() => {
       const progress = flip ? (elapsed - flip.start) / FLIP_MS : 1;
       if (!code || progress <= 0) {
         roundRect(ctx, x, CENTER[1] - 36, 40, 56, 5);
-        ctx.strokeStyle = "rgba(255,255,255,0.25)";
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = "rgba(255,255,255,0.22)";
         ctx.lineWidth = 1;
         ctx.stroke();
+        ctx.setLineDash([]);
       }
       if (code) flipCard(ctx, x, CENTER[1] - 36, code, code === spot, progress);
     }
@@ -253,8 +301,20 @@ window.GameBoard = (() => {
       const fading = s.folded && old && !old.folded ? 1 - 0.4 * ease(elapsed / 300) : s.folded ? 0.6 : 1;
       ctx.globalAlpha = s.out ? 0.35 : fading;
       roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, 10);
-      ctx.fillStyle = turn ? "#fff4cc" : "#2d3436";
+      if (turn) {
+        ctx.fillStyle = "#fff4cc";
+      } else {
+        const plate = ctx.createLinearGradient(0, y - bh / 2, 0, y + bh / 2);
+        plate.addColorStop(0, "#353b3f");
+        plate.addColorStop(1, "#24282b");
+        ctx.fillStyle = plate;
+      }
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.35)";
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 3;
       ctx.fill();
+      ctx.restore();
       ctx.lineWidth = turn ? 3 : 1;
       ctx.strokeStyle = s.won ? "#fbbc04" : turn ? "#f9ab00" : "#555555";
       ctx.stroke();
