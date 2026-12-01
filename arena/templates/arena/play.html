@@ -101,10 +101,10 @@
     <span id="llm-status" class="status warn" hidden></span>
     <span id="assistant-notice" class="status warn" role="status"{% if not handled.notice or ai_problem %} hidden{% endif %}>{{ handled.notice }}</span>
   </header>
-  {% include "arena/_ai_problem.html" %}
-  {% include "arena/_room_banner.html" %}
 
   <div id="app" class="app">
+    {# 提示列放在 .app 的格線裡、橫跨每一欄，才會和「AI 教練＋棋盤」那一組對齊 #}
+    {% include "arena/_notices.html" %}
     <aside id="coach" class="coach" hidden>
       <div class="coach-head">
         <strong>AI 教練</strong>

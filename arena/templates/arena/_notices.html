@@ -1,0 +1,7 @@
+{% comment %}
+頁面頂端的提示列（2026-12-01 使用者要求）：每一頁都是「回到房間」在前、AI 伺服器的問題在後，排成一條精簡的提示列，
+不再各佔一大塊把棋盤往下擠。兩個都收起來時整條不佔位（style.css 的 .notices）。
+{% endcomment %}<div class="notices">
+{% include "arena/_room_banner.html" %}
+{% include "arena/_ai_problem.html" %}
+</div>

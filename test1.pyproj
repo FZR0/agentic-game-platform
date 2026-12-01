@@ -139,6 +139,7 @@
     <Content Include="arena\templates\arena\_ai_problem.html" />
     <Content Include="arena\templates\arena\_game_row.html" />
     <Content Include="arena\templates\arena\_how_to_use.html" />
+    <Content Include="arena\templates\arena\_notices.html" />
     <Content Include="arena\templates\arena\_room_banner.html" />
     <Content Include="arena\templates\arena\base.html" />
     <Content Include="arena\templates\arena\guide.html" />
@@ -199,6 +200,8 @@
     <Content Include="logs\故障報告\20261122-225700.txt" />
     <Content Include="logs\故障報告\20261127-195151.txt" />
     <Content Include="logs\故障報告\20261201-165811.txt" />
+    <Content Include="logs\故障報告\20261201-172406.txt" />
+    <Content Include="logs\故障報告\20261201-172852.txt" />
     <Content Include="README.md" />
     <Content Include="requirements.txt" />
     <Content Include="weiqi\static\weiqi\board.js" />

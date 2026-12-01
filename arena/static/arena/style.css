@@ -271,9 +271,17 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .status.warn::before { background: var(--warn); }
 .page-notice { margin: 0 0 16px; }
 
-/* AI 伺服器出問題時的說明（arena/health.py）：平常收起，只顯示一行原因 */
-.ai-problem { margin: 0 0 16px; padding: 8px 14px; border-radius: 10px; background: var(--warn-soft); color: var(--text); font-size: 0.875rem; }
-.play-bar + .ai-problem { margin: 8px 16px 0; }
+/* 頁面頂端的提示列（_notices.html，2026-12-01）：「回到房間」在前、AI 伺服器的問題在後，
+   寬螢幕排在同一排、窄螢幕上下疊；兩個都收起來時整條不佔位 */
+.notices { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.notices:not(:has(> :not([hidden]))) { display: none; }
+/* 對局頁的提示列在 .app 的格線裡、橫跨每一欄：AI 教練打開時和「教練欄＋棋盤」那一組同寬 */
+.app > .notices { grid-column: 1 / -1; margin: 0; }
+
+/* AI 伺服器出問題時的說明（arena/health.py）：平常收起，只顯示一行原因；展開時佔滿整排 */
+.ai-problem { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 8px 14px; border-radius: 10px;
+  background: var(--warn-soft); color: var(--text); font-size: 0.875rem; }
+.ai-problem[open] { flex-basis: 100%; }
 .ai-problem summary { color: var(--warn); font-weight: 600; cursor: pointer; }
 .ai-problem-body p { margin: 8px 0 4px; }
 .ai-problem-body ol, .ai-problem-body ul { margin: 0; padding-left: 1.5em; }
@@ -459,16 +467,21 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .app {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 28px;
+  gap: 16px 28px;
   max-width: 1240px;
   margin: 0 auto;
   padding: 20px;
 }
 
-.app.coach-open { grid-template-columns: 400px minmax(0, 1fr); }
+/* 棋盤依視窗高度縮放：棋盤、狀態列和下方的按鈕盡量一起放得進畫面。
+   頂端有提示列（.notices，一排 40px 加列距約 56px）時再扣掉它的高度（2026-12-01：原本沒算到，棋盤下緣被固定的按鈕列蓋住） */
+.app { --board-max: min(680px, max(340px, calc(100vh - 250px))); }
+.app:has(> .notices > :not([hidden])) { --board-max: min(680px, max(340px, calc(100vh - 306px))); }
 
-/* 棋盤依視窗高度縮放：棋盤、狀態列和下方的按鈕盡量一起放得進畫面 */
-.board-area { width: 100%; max-width: min(680px, max(340px, calc(100vh - 250px))); justify-self: center; }
+/* AI 教練打開時，教練欄和棋盤靠在一起、整組置中（2026-12-01：原本棋盤在剩下的寬度裡置中，中間空一大塊） */
+.app.coach-open { grid-template-columns: 400px minmax(0, var(--board-max)); justify-content: center; }
+
+.board-area { width: 100%; max-width: var(--board-max); justify-self: center; }
 
 .game-status {
   display: flex;
@@ -813,6 +826,7 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 @media (max-width: 640px) {
   .topbar { padding: 8px 12px; }
   .app { padding: 12px 12px 20px; }
+  .notices { margin-bottom: 12px; }
   .page { padding: 20px 12px 40px; }
   button, select { padding: 6px 11px; }
   .menu { position: static; }
@@ -915,13 +929,14 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
   .chat { right: 12px; bottom: 12px; height: min(420px, calc(100vh - 80px)); }
 }
 .row-meta .room-status { color: var(--accent); font-weight: 600; }
-/* 每一頁頂端的「回到房間」（2026-11-13）：對局頁在 .app 外面，自己留邊距；其他頁在 .page 裡面 */
-.room-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; box-sizing: border-box;
-  width: calc(100% - 40px); max-width: 1200px; margin: 12px auto 0; padding: 10px 14px; border: 1px solid var(--accent);
-  border-radius: var(--radius); background: var(--accent-soft); font-weight: 600; }
+/* 每一頁頂端的「回到房間」（2026-11-13）：在提示列（.notices）裡，2026-12-01 改成一行高的精簡樣式 */
+.room-banner { display: flex; flex: 1 1 auto; align-items: center; gap: 4px 12px; min-width: 0;
+  min-height: 40px; padding: 4px 5px 4px 14px; border: 1px solid var(--accent); border-radius: 10px;
+  background: var(--accent-soft); font-size: 0.875rem; font-weight: 600; }
 .room-banner[hidden] { display: none; }
-.page .room-banner { width: auto; margin: 0 0 16px; }
-@media (max-width: 640px) { .room-banner { width: calc(100% - 24px); margin-top: 8px; } .page .room-banner { width: auto; margin: 0 0 12px; } }
+.room-banner > span { flex: 1 1 auto; min-width: 0; }
+.room-banner a:not(.button) { color: var(--accent); font-weight: 600; }
+.room-banner a.button { padding: 3px 12px; font-size: 0.8125rem; }
 /* 房間的對局玩家與房間成員（2026-11-13 的玩家列表，2026-11-18 依使用者要求拆成兩塊） */
 .room-card { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--panel); }
