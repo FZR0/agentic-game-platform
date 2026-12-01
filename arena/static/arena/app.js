@@ -500,6 +500,8 @@ function drawInviteQr() {
   qr.addData($("invite-link").value);
   qr.make();
   $("invite-qr-code").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true, title: "邀請連結的 QR 碼" });
+  $("qr-dialog-code").innerHTML = $("invite-qr-code").innerHTML; // 放大的那張開著時也跟著換
+  $("qr-dialog-room").textContent = $("room-code").textContent;
 }
 
 let socket = null;
@@ -1983,6 +1985,8 @@ $("qr-invite").addEventListener("click", () => {
   $("qr-invite").textContent = show ? "收起 QR 碼" : "顯示 QR 碼";
   if (show) drawInviteQr();
 });
+$("invite-qr-code").addEventListener("click", () => $("qr-dialog").showModal());
+$("qr-dialog").addEventListener("click", () => $("qr-dialog").close()); // 點 QR 碼本身也關，免得要找關閉鈕
 
 for (const { action, label, confirm } of GameBoard.extraActions || []) {
   const button = document.createElement("button");

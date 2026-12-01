@@ -171,10 +171,16 @@
           <button id="qr-invite" type="button" aria-expanded="false" aria-controls="invite-qr" hidden>顯示 QR 碼</button>
         </div>
         <figure id="invite-qr" class="invite-qr" hidden>
-          <div id="invite-qr-code" class="invite-qr-code"></div>
-          <figcaption class="muted">用手機相機掃描就能打開邀請連結</figcaption>
+          <button id="invite-qr-code" class="invite-qr-code" type="button" aria-label="放大 QR 碼"></button>
+          <figcaption class="muted">用手機相機掃描就能打開邀請連結；點一下放大</figcaption>
         </figure>
       </div>
+      {# 放大的 QR 碼（2026-12-01 使用者要求「點一下放大」）：朋友離螢幕遠一點也掃得到；點任何地方或按 Esc 關閉 #}
+      <dialog id="qr-dialog" class="qr-dialog" aria-label="邀請連結的 QR 碼">
+        <div id="qr-dialog-code" class="qr-dialog-code"></div>
+        <p>房間編號 <strong id="qr-dialog-room" class="room-code"></strong></p>
+        <p class="muted">點任何地方或按 Esc 關閉</p>
+      </dialog>
       {% comment %}
         房間的玩家列表（2026-11-13）在 2026-11-18 依使用者要求（「控制面板太亂」）拆成兩塊；app.js::renderRoomPlayers。
         對局玩家：每個座位坐的是誰、空位、輪到誰（撲克開放牌桌另有隊列與上桌、補 AI 的按鈕）。

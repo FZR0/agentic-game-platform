@@ -1200,7 +1200,7 @@ class InviteShareTests(TestCase):
         html = self.client.get("/gomoku/").content.decode()
         self.assertIn('src="/static/arena/vendor/qrcode.js"', html)
         self.assertLess(html.index("arena/vendor/qrcode.js"), html.index("arena/app.js"))  # app.js 要用到它
-        for element in ('id="share-invite"', 'id="qr-invite"', 'id="invite-qr-code"'):
+        for element in ('id="share-invite"', 'id="qr-invite"', 'id="invite-qr-code"', 'id="qr-dialog"'):  # 最後一個：點一下放大
             self.assertIn(element, html)
 
 
