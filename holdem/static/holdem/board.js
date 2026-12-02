@@ -7,13 +7,86 @@ window.GameBoard = (() => {
   const SUIT = { s: "♠", h: "♥", d: "♦", c: "♣" };
   const SUIT_CODE = { "♠": "s", "♥": "h", "♦": "d", "♣": "c" };
   const RED = new Set(["h", "d"]);
-  const W = 640;
-  const H = 540; // 牌桌最下面的座位到 y≈505 為止；比棋盤矮，動作按鈕才不會被擠到視窗外
-  const CENTER = [320, 290];
-  const RADIUS = [255, 185];
-  // 11–16 人（2026-12-01）：座位排在大一點的橢圓上、用精簡座位卡，才排得下又不出界
-  const BIG_TABLE = 10;
-  const RADIUS_BIG = [268, 228]; // 搭配 74×36 的座位卡、別人的牌 0.42 倍：11–16 人量過不重疊、不出界
+  // 大牌桌（2026-12-02，使用者要求「人數多時字的大小不變、不遮住其他字、版面不跑掉」）：
+  // 畫布照實際顯示的大小畫（內部解析度＝顯示寬度×裝置像素比），字、牌、名牌都是固定的螢幕像素，不再跟著縮放；
+  // 牌桌的大小跟著可用寬度。名牌有三級（完整／精簡／最小），選放得下的最大一級：先算出每個座位的外框
+  //（含底牌、莊家鈕、自己的牌型標籤），兩兩不相交、都在畫布內、也不壓到中間的公共牌，才採用。
+  const BIG_TABLE = 10; // 11 人以上用寬桌
+  const LEVELS = {
+    // bw、bh：名牌大小；back、face：別人的牌背面、亮出時的比例（牌面 40×56 為 1）；字級都不小於 11px
+    // dealer：莊家鈕半徑；dealerOff：莊家鈕圓心離名牌邊緣多遠（最小級貼在名牌角上）
+    full: { bw: 124, bh: 52, font: 13, line: 16, back: 0.75, face: 0.9, dealer: 10, dealerOff: 4 },
+    compact: { bw: 78, bh: 36, font: 12, line: 0, back: 0.5, face: 0.65, dealer: 8, dealerOff: 4 },
+    mini: { bw: 30, bh: 30, font: 12, line: 0, back: 0, face: 0, dealer: 7, dealerOff: -2 }, // 別人的牌（含攤牌亮出的）看座位清單
+  };
+  const MY_CARDS = 56 + 25; // 自己的底牌（40×56）加上面的「目前：牌型」標籤
+  let G = { W: 640, H: 540, cx: 320, cy: 290, srx: 255, sry: 185, frx: 225, fry: 155, level: "full", L: LEVELS.full };
+
+  // 寬 width、n 人時的版面。牌桌的基本比例：10 人以下 640:540，11 人以上 16:10。
+  // 放不下時先讓牌桌變高一點再降級：完整、精簡最多高 25%；最小級可以高到寬度的 1.6 倍（手機上往下捲就看得到）。
+  // 字級固定，所以窄螢幕是用「顯示比較少的內容、牌桌變高」換取不重疊，而不是把字縮小
+  function geometry(width, n) {
+    const W = Math.max(280, Math.round(width));
+    const base = Math.round(W / (n > BIG_TABLE ? 1.6 : 640 / 540));
+    const heights = (limit) => {
+      const list = [];
+      for (let h = base; h <= Math.max(base, limit); h = Math.ceil(h * 1.08)) list.push(h);
+      return list;
+    };
+    for (const level of ["full", "compact"]) {
+      for (const H of heights(base * 1.25)) {
+        const g = place(W, H, n, level);
+        if (g.fits) return g;
+      }
+    }
+    let last = null;
+    for (const H of heights(W * (n > BIG_TABLE ? 2 : 1.6))) {
+      last = place(W, H, n, "mini");
+      if (last.fits) return last;
+    }
+    return last; // 最小級高到 1.6 倍也放不下（量過 280px 寬 16 人仍放得下）時，照最高的那個畫
+  }
+
+  // 依名牌等級排座位：座位排在橢圓上，自己在正下方、順時針；回傳每個座位的位置與外框，以及放不放得下
+  function place(W, H, n, level) {
+    const L = LEVELS[level];
+    const otherCard = 56 * Math.max(L.back, L.face);
+    const dealerOut = L.dealerOff + L.dealer; // 莊家鈕超出名牌的寬度
+    const side = L.bw / 2 + dealerOut + 4; // 外側還要留莊家鈕
+    const top = L.bh / 2 + 3 + otherCard;
+    const srx = W / 2 - side;
+    const sry = (H - 8 - top - L.bh / 2) / 2;
+    const cx = W / 2;
+    const cy = 4 + top + sry;
+    const boxes = [];
+    // 自己在正下方；自己的牌和「目前：牌型」比較寬，兩旁至少空 30°，其他人平均分剩下的弧（人少時就是平均分）
+    const gap = Math.max((2 * Math.PI) / n, Math.PI / 6);
+    for (let i = 0; i < n; i++) {
+      const angle = Math.PI / 2 + (i === 0 ? 0 : gap + ((i - 1) * (2 * Math.PI - 2 * gap)) / Math.max(1, n - 1));
+      const x = cx + srx * Math.cos(angle);
+      const y = cy + sry * Math.sin(angle);
+      const me = i === 0;
+      const cardsTop = y - L.bh / 2 - 3 - (me ? MY_CARDS : otherCard);
+      const half = Math.max(L.bw / 2, me ? 55 : (40 * Math.max(L.back, L.face) * 2 + 4) / 2);
+      // 莊家鈕畫在名牌外側（左半邊的座位畫在左邊），才不會朝中間撞到公共牌或旁邊的人
+      const dealer = L.bw / 2 + dealerOut;
+      const outerLeft = x < cx - 1;
+      boxes.push({ x, y, l: Math.min(x - half, outerLeft ? x - dealer : x), r: Math.max(x + half, outerLeft ? x : x + dealer),
+        t: cardsTop, b: y + L.bh / 2 });
+    }
+    // 中間的底池文字與五張公共牌（五張牌寬 224px；畫布窄於 420px 時公共牌縮成 0.8 倍，見 boardScale）
+    const halfMiddle = W < 420 ? 96 : 114;
+    const middle = { l: cx - halfMiddle, r: cx + halfMiddle, t: cy - 70, b: cy + 24 };
+    const hit = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+    let fits = srx > 0 && sry > 70;
+    for (let i = 0; fits && i < n; i++) {
+      const a = boxes[i];
+      if (a.l < 0 || a.r > W || a.t < 0 || a.b > H || hit(a, middle)) fits = false;
+      for (let j = i + 1; fits && j < n; j++) if (hit(a, boxes[j])) fits = false;
+    }
+    // 絨布至少放得下五張公共牌；很窄的螢幕上座位會壓在桌緣上
+    return { W, H, cx, cy, srx, sry, frx: Math.max(srx * 0.86, 124), fry: Math.max(sry * 0.8, 70), level, L, boxes, fits };
+  }
 
   const rankText = (card) => (card[0] === "T" ? "10" : card[0]);
   // 說明中的「A♠」「10♦」→ 內部記法 "As"、"Td"
@@ -74,10 +147,9 @@ window.GameBoard = (() => {
   // 其他情況是名稱寫「你」的座位（和 AI 對戰時是 1 號位），找不到時 1 號位在下方
   const mySeat = (frame) => (frame?.table ? frame.my_table_seat : frame?.seats?.find((s) => s.name === "你")?.seat) ?? null;
 
-  function seatPosition(i, n) {
-    const angle = Math.PI / 2 + (i * 2 * Math.PI) / n; // 1 號位（玩家）在正下方，順時針排列
-    const [rx, ry] = n > BIG_TABLE ? RADIUS_BIG : RADIUS;
-    return [CENTER[0] + rx * Math.cos(angle), CENTER[1] + ry * Math.sin(angle)];
+  function seatPosition(i) {
+    const box = G.boxes[i];
+    return [box.x, box.y];
   }
 
   // ---- 動畫 ----
@@ -128,7 +200,14 @@ window.GameBoard = (() => {
   // 給 app.js：這一步的動畫要多久，下一個 AI 行動要等它播完才出現
   const stepDelay = (prev, next) => (forward(prev, next) && !REDUCED ? timeline(prev, next).end : 0);
 
+  let observed = null; // 已經在看大小變化的畫布
+
   function draw(canvas, view) {
+    if (observed !== canvas && window.ResizeObserver) {
+      observed = canvas;
+      new ResizeObserver(() => { if (lastCall) render(lastCall[0], lastCall[1], before ? performance.now() - since : Infinity); })
+        .observe(canvas);
+    }
     if (view.frame !== shown) {
       before = forward(shown, view.frame) && !REDUCED ? shown : null;
       plan = before ? timeline(before, view.frame) : null;
@@ -148,17 +227,17 @@ window.GameBoard = (() => {
   }
 
   // 公共牌翻開：先是背面變窄，再翻成正面，同時從上方落下一點
-  function flipCard(ctx, x, y, code, highlight, progress) {
+  function flipCard(ctx, x, y, code, highlight, progress, scale = 1) {
     if (progress >= 1) {
-      card(ctx, x, y, code, highlight);
+      card(ctx, x, y, code, highlight, scale);
       return;
     }
     if (progress <= 0) return;
     const t = ease(progress);
     ctx.save();
-    ctx.translate(x + 20, y + 28 - 14 * (1 - t));
+    ctx.translate(x + 20 * scale, y + 28 * scale - 14 * (1 - t));
     ctx.scale(Math.max(0.05, Math.abs(1 - 2 * t)), 1);
-    card(ctx, -20, -28, t >= 0.5 ? code : null, false);
+    card(ctx, -20 * scale, -28 * scale, t >= 0.5 ? code : null, false, scale);
     ctx.restore();
   }
 
@@ -202,8 +281,8 @@ window.GameBoard = (() => {
 
   // 牌桌（2026-12-01 牌桌質感）：四周暗一點的背景、中間亮邊緣暗的絨布、木頭桌緣加一圈亮邊、絨布上一圈淡淡的壓線
   function drawTable(ctx) {
-    const [cx, cy] = CENTER;
-    const [rx, ry] = [RADIUS[0] - 30, RADIUS[1] - 30];
+    const { W, H, cx, cy } = G;
+    const [rx, ry] = [G.frx, G.fry];
     const room = ctx.createRadialGradient(cx, cy, 60, cx, cy, W * 0.62);
     room.addColorStop(0, "#26332c");
     room.addColorStop(1, "#141b17");
@@ -237,7 +316,7 @@ window.GameBoard = (() => {
     ctx.strokeStyle = "rgba(0,0,0,0.3)";
     ctx.stroke();
     ctx.beginPath();
-    ctx.ellipse(cx, cy, rx - 34, ry - 30, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, Math.max(20, rx - 34), Math.max(20, ry - 30), 0, 0, Math.PI * 2);
     ctx.lineWidth = 1;
     ctx.strokeStyle = "rgba(255,255,255,0.08)";
     ctx.stroke();
@@ -251,7 +330,7 @@ window.GameBoard = (() => {
     if (s.folded) return "已棄牌";
     if (shownHand) return shownHand;
     if (s.allin) return `All in（共 ${s.total}）`;
-    if (s.last) return s.last === "跟注" ? `跟注 ${s.bet}` : s.last;
+    if (s.last) return s.last === "跟注" && s.bet ? `跟注 ${s.bet}` : s.last; // 下注收進底池後 bet 是 0，只寫「跟注」
     return s.total ? `已下注 ${s.total}` : "";
   }
 
@@ -287,61 +366,71 @@ window.GameBoard = (() => {
 
   function render(canvas, view, elapsed) {
     const { frame } = view;
-    if (canvas.height !== H) canvas.height = H; // 改高度會清空畫布，只在不同時才設
+    const n = frame.seats?.length || 0;
+    // 顯示寬度取不到（牌桌還沒顯示）時當成 640；寬桌時讓 CSS 給牌桌更多寬度（style.css 的 .wide-table）
+    canvas.classList.toggle("wide-table", n > BIG_TABLE);
+    G = geometry(canvas.clientWidth || 640, Math.max(n, 2));
+    const dpr = window.devicePixelRatio || 1;
+    const [pw, ph] = [Math.round(G.W * dpr), Math.round(G.H * dpr)];
+    if (canvas.width !== pw || canvas.height !== ph) { // 改大小會清空畫布，只在不同時才設
+      canvas.width = pw;
+      canvas.height = ph;
+    }
     const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const spot = codeOf(view.spot);
     drawTable(ctx);
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#f1f3f4";
-    if (!frame.seats?.length) {
+    if (!n) {
       ctx.font = "18px system-ui, sans-serif";
-      ctx.fillText("發牌中…", CENTER[0], CENTER[1]);
+      ctx.fillText("發牌中…", G.cx, G.cy);
       return;
     }
     ctx.font = "15px system-ui, sans-serif";
-    ctx.fillText(`第 ${frame.hand} 手牌　${frame.street}　底池 ${frame.pot}`, CENTER[0], CENTER[1] - 58);
+    ctx.fillText(`第 ${frame.hand} 手牌　${frame.street}　底池 ${frame.pot}`, G.cx, G.cy - 58);
+    const bs = G.W < 420 ? 0.8 : 1; // 窄畫布的公共牌縮成 0.8 倍（牌面數字仍有 14px），兩旁的座位才擠得進去
     for (let i = 0; i < 5; i++) {
       const code = frame.board[i];
-      const x = CENTER[0] - 2.5 * 46 + i * 46 + 3;
+      const x = G.cx - 2.5 * 46 * bs + i * 46 * bs + 3 * bs;
       const flip = plan?.flips.find((f) => f.index === i);
       const progress = flip ? (elapsed - flip.start) / FLIP_MS : 1;
       if (!code || progress <= 0) {
-        roundRect(ctx, x, CENTER[1] - 36, 40, 56, 5);
+        roundRect(ctx, x, G.cy - 36 * bs, 40 * bs, 56 * bs, 5);
         ctx.setLineDash([4, 3]);
         ctx.strokeStyle = "rgba(255,255,255,0.22)";
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.setLineDash([]);
       }
-      if (code) flipCard(ctx, x, CENTER[1] - 36, code, code === spot, progress);
+      if (code) flipCard(ctx, x, G.cy - 36 * bs, code, code === spot, progress, bs);
     }
 
-    // 座位：底牌一律放在自己座位框的正上方，不伸進牌桌中間，才不會擋到公共牌與底池
-    const n = frame.seats.length;
-    const big = n > BIG_TABLE; // 11–16 人：精簡座位卡（10 人以下照舊）
-    // 手機（畫布顯示寬度不到 480px）：座位卡只畫座位號與籌碼；取不到寬度（還沒顯示）時用一般畫法（2026-12-01）
-    const phone = canvas.clientWidth > 0 && canvas.clientWidth < 480;
-    const [bw, bh] = big ? [74, 36] : n > 6 ? [124, 52] : [132, 60];
+    // 座位：底牌一律放在自己座位框的正上方，不伸進牌桌中間，才不會擋到公共牌與底池。
+    // 名牌等級 G.level 由 geometry 依可用空間決定（完整：名稱＋籌碼＋狀態；精簡：座位號・籌碼＋狀態；最小：座位號）
+    const { L, level } = G;
+    const [bw, bh] = [L.bw, L.bh]; // 和 geometry 算外框用的尺寸一樣，量過不重疊的才是實際畫出來的
     const places = {};
     const won = frame.hand_over && !(before && before.hand_over); // 這一步剛結束這手牌
     const me = mySeat(frame);
     const offset = Math.max(0, frame.seats.findIndex((s) => s.seat === me)); // 自己的座位轉到正下方
+    const plateRadius = level === "mini" ? bh / 2 : 10;
     frame.seats.forEach((s, i) => {
-      const [x, y] = seatPosition((i - offset + n) % n, n);
+      const [x, y] = seatPosition((i - offset + n) % n);
       places[s.seat] = [x, y];
       if (s.empty) { // 開放牌桌的空位
         ctx.globalAlpha = 0.45;
-        roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, 10);
+        roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, plateRadius);
         ctx.setLineDash([5, 4]);
         ctx.lineWidth = 1;
         ctx.strokeStyle = "#9aa0a6";
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = "#f1f3f4";
-        ctx.font = `${big ? 10 : n > 6 ? 12 : 13}px system-ui, sans-serif`;
-        ctx.fillText(`${s.seat} 號位　空位`, x, y, bw - 8);
+        ctx.font = `${L.font}px system-ui, sans-serif`;
+        ctx.fillText(level === "full" ? `${s.seat} 號位　空位` : level === "compact" ? `${s.seat}・空位` : String(s.seat), x, y);
         ctx.globalAlpha = 1;
         return;
       }
@@ -349,7 +438,7 @@ window.GameBoard = (() => {
       const turn = (frame.acting ?? frame.to_move) === s.seat && !frame.hand_over;
       const fading = s.folded && old && !old.folded ? 1 - 0.4 * ease(elapsed / 300) : s.folded ? 0.6 : 1;
       ctx.globalAlpha = s.out ? 0.35 : fading;
-      roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, 10);
+      roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, plateRadius);
       if (turn) {
         ctx.fillStyle = "#fff4cc";
       } else {
@@ -368,55 +457,59 @@ window.GameBoard = (() => {
       ctx.strokeStyle = s.won ? "#fbbc04" : turn ? "#f9ab00" : "#555555";
       ctx.stroke();
       ctx.fillStyle = turn ? "#202124" : "#f1f3f4";
-      if (phone) {
-        // 手機：只畫座位號和籌碼、字放大（顯示出來約 9–11px），名稱與狀態看牌桌下方的座位清單
-        const label = s.seat === me ? "你" : `${s.seat}`;
-        const chips = s.out ? "輸光" : String(s.stack);
-        if (big) {
-          ctx.font = "bold 15px system-ui, sans-serif";
-          ctx.fillText(`${label}・${chips}`, x, y + 1, bw - 4);
-        } else {
-          ctx.font = "bold 20px system-ui, sans-serif";
-          ctx.fillText(label, x, y - 11, bw - 6);
-          ctx.fillText(chips, x, y + 12, bw - 6);
+      const label = s.seat === me ? "你" : String(s.seat);
+      const chips = s.out ? "輸光" : String(s.stack);
+      const status = seatStatus(s, me);
+      const statusColor = s.won ? "#e37400" : turn ? "#5f6368" : "#fde68a";
+      if (level === "full") {
+        ctx.font = `bold ${L.font}px system-ui, sans-serif`;
+        ctx.fillText([s.name, s.role].filter(Boolean).join("　"), x, y - L.line, bw - 8);
+        ctx.font = `${L.font}px system-ui, sans-serif`;
+        ctx.fillText(s.out ? "籌碼輸光" : `籌碼 ${s.stack}${s.allin ? "（All in）" : ""}`, x, y, bw - 8);
+        if (status) {
+          ctx.fillStyle = statusColor;
+          ctx.font = `${L.font - 1}px system-ui, sans-serif`;
+          ctx.fillText(status, x, y + L.line, bw - 8);
+        }
+      } else if (level === "compact") {
+        ctx.font = `bold ${L.font}px system-ui, sans-serif`;
+        ctx.fillText(`${label}・${chips}`, x, y - (status ? 7 : 0), bw - 6);
+        if (status) {
+          ctx.fillStyle = statusColor;
+          ctx.font = "11px system-ui, sans-serif";
+          ctx.fillText(status, x, y + 9, bw - 6);
         }
       } else {
-        const size = big ? 10 : n > 6 ? 12 : 13;
-        const line = big ? 11 : n > 6 ? 14 : 16;
-        ctx.font = `bold ${size}px system-ui, sans-serif`;
-        ctx.fillText([s.name, s.role].filter(Boolean).join("　"), x, y - line, bw - 8);
-        ctx.font = `${size}px system-ui, sans-serif`;
-        ctx.fillText(s.out ? "籌碼輸光" : `籌碼 ${s.stack}${s.allin ? "（All in）" : ""}`, x, y, bw - 8);
-        const status = seatStatus(s, me);
-        if (status) {
-          ctx.fillStyle = s.won ? "#e37400" : turn ? "#5f6368" : "#fde68a";
-          ctx.fillText(status, x, y + line, bw - 8);
-        }
+        ctx.font = `bold ${L.font}px system-ui, sans-serif`;
+        ctx.fillText(label, x, y + 1);
       }
-      const scale = s.seat === me ? 1 : big ? 0.42 : n > 6 ? 0.6 : 0.75; // 別人的牌畫小一點
+      // 自己的牌 40×56；別人的牌：背面依等級縮小（最小級不畫背面），亮出時大一點才看得清楚牌面
+      const shown = s.cards.some(Boolean);
+      const scale = s.seat === me ? 1 : shown ? L.face : L.back;
       const [w, h] = [40 * scale, 56 * scale];
       const top = y - bh / 2 - 3 - h;
-      s.cards.forEach((code, k) => card(ctx, x - w - 2 + k * (w + 4), top, code, code && code === spot, scale));
+      if (scale) s.cards.forEach((code, k) => card(ctx, x - w - 2 + k * (w + 4), top, code, code && code === spot, scale));
       ctx.globalAlpha = 1;
       if (s.seat === me && s.hand_name) {
         // 自己目前的牌型：寫在自己的底牌上方
-        const label = `目前：${s.hand_name}`;
+        const text = `目前：${s.hand_name}`;
         ctx.font = "bold 13px system-ui, sans-serif";
-        const tw = ctx.measureText(label).width + 16;
+        const tw = ctx.measureText(text).width + 16;
         roundRect(ctx, x - tw / 2, top - 25, tw, 22, 11);
         ctx.fillStyle = "#fde68a";
         ctx.fill();
         ctx.fillStyle = "#202124";
-        ctx.fillText(label, x, top - 13);
+        ctx.fillText(text, x, top - 13);
       }
       if (s.button) {
-        const [dx, dy] = [x + bw / 2 + 4, y - bh / 2 + 4];
+        const off = bw / 2 + L.dealerOff;
+        const [dx, dy] = [x < G.cx - 1 ? x - off : x + off, y - bh / 2 + 4]; // 外側，和 place 的外框一致
         ctx.beginPath();
-        ctx.arc(dx, dy, big ? 7 : 11, 0, Math.PI * 2);
+        ctx.arc(dx, dy, L.dealer, 0, Math.PI * 2);
         ctx.fillStyle = "#ffffff";
         ctx.fill();
         ctx.fillStyle = "#202124";
-        ctx.font = `bold ${big ? 9 : 12}px system-ui, sans-serif`;
+        ctx.font = `bold ${Math.max(11, L.dealer + 2)}px system-ui, sans-serif`;
         ctx.fillText("D", dx, dy + 1);
       }
       // 剛行動的座位閃一下
@@ -434,7 +527,7 @@ window.GameBoard = (() => {
 
     // 籌碼動畫畫在最上層：這一步下的注（換街時連同上一輪的注）先滑進底池；公共牌翻完後，底池滑向贏家
     if (!plan) return;
-    const pot = [CENTER[0], CENTER[1] - 58];
+    const pot = [G.cx, G.cy - 58];
     for (const { seat, amount } of plan.chips) {
       const p = elapsed / CHIP_MS;
       if (p < 1) {
@@ -567,6 +660,7 @@ window.GameBoard = (() => {
     referenceKey,
     renderControls,
     renderSeats,
+    layout: geometry, // 量測用（2026-12-02）：layout(顯示寬度, 人數) 回傳選到的名牌等級與每個座位的外框
     extraActions: [],
   };
 })();

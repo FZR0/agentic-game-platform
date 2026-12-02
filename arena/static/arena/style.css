@@ -1150,3 +1150,6 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 .auth-card a:not(.button) { color: var(--accent); font-weight: 600; } /* 原本是瀏覽器預設的藍色連結，深色底上很突兀 */
 .auth-card .guest-form label { display: grid; gap: 4px; flex: 1 1 100%; font-weight: 600; }
 .auth-card .guest-form input, .auth-card .guest-form .button { width: 100%; }
+/* 撲克 11 人以上的寬桌（2026-12-02，board.js 在畫布加 .wide-table）：牌桌比例 16:10，可以比方形棋盤寬，仍受視窗高度限制 */
+.app:has(#board.wide-table) { --board-max: min(1100px, max(340px, calc((100vh - 250px) * 1.6))); }
+.app:has(> .notices > :not([hidden])):has(#board.wide-table) { --board-max: min(1100px, max(340px, calc((100vh - 306px) * 1.6))); }
