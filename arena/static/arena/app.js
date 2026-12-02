@@ -292,7 +292,7 @@ function updateButtons() {
   $("coach-toggle").hidden = roomPage;
   $("coach-toggle").disabled = roomPage || coachLocked();
   $("coach-toggle").title = coachLocked() ? "真人對戰中不能使用 AI 教練，對局結束後就可以復盤" : "";
-  if (roomPage && !$("coach").hidden) setCoachOpen(false);
+  if (roomPage && !$("coach").hidden) setCoachOpen(false, false); // 自動收起不算使用者的選擇，不記下來（2026-12-02）
   document.querySelectorAll("#game-actions button").forEach((b) => { b.disabled = state.busy || !humanTurn(); });
   // 「結束（不計勝負）」只在有存檔、還沒結束的對局顯示；玩家先下而還沒下第一步時沒有存檔，不必結束。
   // 真人對戰不能不計勝負（快輸的一方按了就能讓輸棋不算），要結束請認輸
@@ -384,7 +384,7 @@ function resetView(human, settings, actions, frames, pvp = false, players = {}, 
   });
   stopCountdown(); // 聊天不清掉：房主改房間設定時仍是同一個房間；開新局時由 newGame 清掉
   $("invite").hidden = true;
-  if (pvp) setCoachOpen(false);
+  if (pvp) setCoachOpen(false, false); // 自動收起，不記下來
   setUnread(0);
   $("ai-log").replaceChildren();
   $("ai-log").classList.remove("clickable");
@@ -1612,7 +1612,7 @@ async function startReview() {
   $("review-summary").textContent = "復盤分析中…";
   $("moments").replaceChildren();
   $("ai-log").classList.add("clickable");
-  setCoachOpen(true);
+  setCoachOpen(true, false); // 開始復盤自動打開，不記下來
   selectTab("moments");
   updateButtons();
   updateNav();
