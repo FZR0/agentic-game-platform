@@ -27,7 +27,7 @@
           <p class="account-full">目前登入：{{ viewer_name }}</p>
           {% if not user.has_usable_password %}{# 遊客：沒有密碼，登出後就回不來 #}
           <a class="menu-item" href="{% url 'upgrade' %}">設定帳號密碼</a>
-          <form method="post" action="{% url 'logout' %}" onsubmit="return confirm('確定要登出嗎？遊客沒有密碼，登出後就回不到這個身分，下過的對局也看不到了。想保留的話按「取消」，先設定帳號密碼。')">{% csrf_token %}<button type="submit" class="menu-item">登出</button></form>
+          <form method="post" action="{% url 'logout' %}" onsubmit="return confirm('確定要登出嗎？遊客沒有密碼：之後輸入同一個名稱可以回來，但別人輸入這個名稱也能進入。想保護下過的對局，請按「取消」，先設定帳號密碼。')">{% csrf_token %}<button type="submit" class="menu-item">登出</button></form>
           {% else %}
           {# Django 5 的登出只接受 POST #}
           <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="menu-item">登出</button></form>

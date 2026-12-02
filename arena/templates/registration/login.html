@@ -19,6 +19,6 @@
     <label>使用者名稱 <input type="text" name="name" maxlength="{{ guest_form.fields.name.max_length }}" required
       value="{{ guest_form.name.value|default:'' }}"{% if guest_form.errors %} autofocus{% endif %}></label>
     <button type="submit" class="button">以遊客身分進入</button>
-    <span class="hint">不用註冊就能玩。之後可以設定帳號和密碼，下過的對局都會保留。</span>
+    <span class="hint">不用註冊就能玩。遊客沒有密碼：之後輸入同一個名稱就會回到這個遊客帳號，但別人輸入這個名稱也能進入；想保護下過的對局，請設定帳號和密碼。</span>
   </form>
 {% endblock %}

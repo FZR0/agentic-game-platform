@@ -2282,6 +2282,25 @@ class GuestTests(TestCase):
         self.assertFalse(guest.has_usable_password())  # 沒有密碼：別人不能用這個名稱登入
         self.assertEqual(LoginRecord.objects.get(user=guest).ip, "203.0.113.40")
 
+    def test_a_guest_name_already_used_by_a_guest_returns_to_that_guest(self):
+        # 使用者決定（2026-12-02，做法 B）：同名的遊客就是同一個人，回到原本的帳號和紀錄；風險由遊客自己承擔
+        _, _, guest = self.enter_as_guest(data={"name": "阿遊"})
+        game = Game.objects.create(game_type="gomoku", human_seat=1, owner=guest, actions=["H8"])
+        _, response, same = self.enter_as_guest(data={"name": "阿遊（遊客）"})  # 照別人看到的樣子輸入也認得
+        self.assertEqual(same.pk, guest.pk)
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertTrue(Game.visible_to(same).filter(pk=game.pk).exists())
+
+    def test_a_member_name_cannot_be_entered_from_the_guest_form(self):
+        # 有密碼的帳號（含升級過的遊客）不能用名稱進入
+        member = User.objects.create_user("member", password="a-Long-pass-77")
+        member.profile.name = "正式"
+        member.profile.save()
+        client = Client()
+        response = client.post("/accounts/guest/", {"name": "正式"}, REMOTE_ADDR="203.0.113.41")
+        self.assertNotIn("_auth_user_id", client.session)
+        self.assertContains(response, "已經有人用了")
+
     def account_menu(self, client):
         page = client.get("/").content.decode()
         return page.split('class="account-menu"')[1].split("</details>")[0]
