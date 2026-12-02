@@ -12,6 +12,7 @@
 網站和 cloudflared 放進同一個 Windows 工作物件（tools/local_ollama.KillOnExit）：按 Enter、關閉視窗
 或被強制結束時一起停止，不會留下一個對外公開的網站。每次啟動網址都不一樣；臨時通道沒有穩定性保證，只適合測試。
 """
+import collections
 import msvcrt
 import os
 import re
@@ -37,6 +38,9 @@ CLOUDFLARED = ("https://github.com/cloudflare/cloudflared/releases/download/2026
                55329336, "76b2805253d0d6ffacb092a7acfbee99e7af6917835c0c5410e23f3ef5052da2")
 CLOUDFLARED_EXE = ROOT / "tools" / "cloudflared" / "cloudflared.exe"
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+TUNNEL_TRIES = 3  # cloudflared 沒拿到網址就結束時重開的總次數
+TUNNEL_WAIT = 60  # 每次最多等幾秒拿網址（平常 3–5 秒）
+RETRY_WAIT = 5  # 重試前等幾秒
 
 
 def ai_server_reachable():
@@ -92,6 +96,36 @@ def ensure_cloudflared():
     return True
 
 
+def _open_tunnel(group, cmd):
+    """開一次臨時通道（放進 group）。拿到網址回傳 (網址, [])；cloudflared 提早結束或 TUNNEL_WAIT 秒內沒有網址時
+    停掉它，回傳 (None, 它最後幾行輸出)。
+    2026-12-02 連著 VPN 時 cloudflared 一啟動就自己結束，原本的程式把輸出全丟掉、乾等 60 秒，看不出原因；
+    同一台電腦隨後重開就正常（臨時通道服務偶爾申請失敗），所以要顯示原因並重試。"""
+    # stdout 和 stderr 合在一起讀：網址和連線狀態在 stderr，但參數錯誤之類的訊息印在 stdout
+    tunnel = group.start(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    last_lines = collections.deque(maxlen=8)
+    found = []
+    settled = threading.Event()
+
+    def read_tunnel_output():
+        # cloudflared 把網址印在一個框框裡；其餘輸出（連線狀態）不顯示，免得蓋掉網址。
+        # 拿到網址後也要一直讀到結束，不然管線塞滿，cloudflared 會卡住
+        for line in tunnel.stdout:
+            last_lines.append(line.rstrip())
+            m = URL_RE.search(line)
+            if m and not found:
+                found.append(m.group(0))
+                settled.set()
+        settled.set()  # 輸出關了：cloudflared 已經結束
+
+    threading.Thread(target=read_tunnel_output, daemon=True).start()
+    settled.wait(TUNNEL_WAIT)
+    if found:
+        return found[0], []
+    tunnel.kill()
+    return None, list(last_lines) or ["（沒有任何輸出）"]
+
+
 def run(group, port, open_browser=True, over_tcp=False):
     """以公開模式啟動網站並開通道（都放進 group），等使用者按 Enter；回傳結束碼。
     over_tcp：通道改走 TCP（http2）。連著學校 VPN 時 cloudflared 預設的 QUIC（UDP）一直斷線重連、從沒註冊成功，
@@ -105,32 +139,32 @@ def run(group, port, open_browser=True, over_tcp=False):
         print("網站沒有在 30 秒內啟動，請看上面的錯誤訊息。")
         return 1
 
-    print("正在開 Cloudflare 臨時通道...")
     protocol = ["--protocol", "http2"] if over_tcp else []
-    tunnel = group.start([str(CLOUDFLARED_EXE), "tunnel", "--no-autoupdate", *protocol, "--url", f"http://127.0.0.1:{port}"],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-    found = threading.Event()
-
-    def read_tunnel_output():
-        # cloudflared 把網址印在 stderr 的一個框框裡；其餘輸出（連線狀態）不顯示，免得蓋掉網址
-        for line in tunnel.stderr:
-            m = URL_RE.search(line)
-            if m and not found.is_set():
-                found.set()
-                print("\n" + "=" * 60)
-                print(f"  對外網址：{m.group(0)}")
-                print("  把這個網址傳給朋友：註冊、登入或以遊客身分進入後，到「房間列表」加入，或用房間編號、邀請連結加入對局。")
-                # 後台只能在這台電腦打開（arena.accounts.PublicSiteMiddleware；2026-11-09）
-                print(f"  管理員後台（登入紀錄、線上訪客，只能在這台電腦打開）：http://localhost:{port}/admin/")
-                print("=" * 60)
-                print("關掉網站：按 Enter，或直接關閉這個視窗，網站和通道會一起停止。")
-                # 自己也用通道網址玩：邀請連結是用網址列的網址組成的，用 localhost 開的話朋友點不進來
-                if open_browser:
-                    webbrowser.open(m.group(0))
-
-    threading.Thread(target=read_tunnel_output, daemon=True).start()
-    if not found.wait(60):
-        print(f"60 秒內沒有拿到通道網址，可能連不上 Cloudflare。網站仍在本機執行（http://localhost:{port}/）；按 Enter 結束。")
+    cmd = [str(CLOUDFLARED_EXE), "tunnel", "--no-autoupdate", *protocol, "--url", f"http://127.0.0.1:{port}"]
+    url = None
+    for attempt in range(1, TUNNEL_TRIES + 1):
+        print("正在開 Cloudflare 臨時通道..." if attempt == 1 else f"再試一次（第 {attempt} 次）...")
+        url, last_lines = _open_tunnel(group, cmd)
+        if url:
+            break
+        print("沒有拿到通道網址。cloudflared 最後的訊息：")
+        for line in last_lines:
+            print("  " + line)
+        if attempt < TUNNEL_TRIES:
+            time.sleep(RETRY_WAIT)
+    if url:
+        print("\n" + "=" * 60)
+        print(f"  對外網址：{url}")
+        print("  把這個網址傳給朋友：註冊、登入或以遊客身分進入後，到「房間列表」加入，或用房間編號、邀請連結加入對局。")
+        # 後台只能在這台電腦打開（arena.accounts.PublicSiteMiddleware；2026-11-09）
+        print(f"  管理員後台（登入紀錄、線上訪客，只能在這台電腦打開）：http://localhost:{port}/admin/")
+        print("=" * 60)
+        print("關掉網站：按 Enter，或直接關閉這個視窗，網站和通道會一起停止。")
+        # 自己也用通道網址玩：邀請連結是用網址列的網址組成的，用 localhost 開的話朋友點不進來
+        if open_browser:
+            webbrowser.open(url)
+    else:
+        print(f"試了 {TUNNEL_TRIES} 次都沒有拿到通道網址，可能連不上 Cloudflare。網站仍在本機執行（http://localhost:{port}/）；按 Enter 結束。")
     try:
         input()
     except (EOFError, KeyboardInterrupt):

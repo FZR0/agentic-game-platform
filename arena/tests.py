@@ -353,7 +353,7 @@ class TunnelProtocolTests(SimpleTestCase):
         class Group:
             def start(self, cmd, **_):
                 started.append(cmd)
-                return SimpleNamespace(stderr=iter(["|  https://abc-def.trycloudflare.com  |\n"]))
+                return SimpleNamespace(stdout=iter(["|  https://abc-def.trycloudflare.com  |\n"]))
 
         with patch.object(start_tunnel, "wait_until", return_value=True), \
                 patch("builtins.input", side_effect=EOFError), patch("sys.stdout", new_callable=StringIO):
@@ -367,6 +367,48 @@ class TunnelProtocolTests(SimpleTestCase):
 
     def test_local_ai_launcher_keeps_the_default_protocol(self):
         self.assertNotIn("--protocol", self.tunnel_command())
+
+
+class TunnelRetryTests(SimpleTestCase):
+    """2026-12-02 連著 VPN 開 VPN 版：cloudflared 一啟動就自己結束（申請臨時通道失敗），啟動器卻把它的輸出全丟掉、
+    乾等 60 秒才說「沒有拿到通道網址」，看不出原因；同一台電腦隨後重開就正常。所以提早結束要立刻顯示 cloudflared
+    最後的訊息並自動重試，而不是讓使用者對著一句猜不出原因的話。不真的開通道。"""
+
+    def run_with(self, attempts):
+        from tools import start_tunnel
+        started = []
+
+        class Group:
+            def start(self, cmd, **_):
+                if "tunnel" not in cmd:  # 網站本身
+                    return SimpleNamespace()
+                lines = attempts[len(started)]
+                started.append(cmd)
+                return SimpleNamespace(stdout=iter(lines), kill=lambda: None)
+
+        out = StringIO()
+        with patch.object(start_tunnel, "wait_until", return_value=True), patch.object(start_tunnel, "RETRY_WAIT", 0), \
+                patch("builtins.input", side_effect=EOFError), patch("sys.stdout", out):
+            code = start_tunnel.run(Group(), 8010, open_browser=False)
+        return code, started, out.getvalue()
+
+    def test_early_exit_shows_the_reason_and_retries(self):
+        failed = ["INF Requesting new quick Tunnel on trycloudflare.com...\n",
+                  "ERR failed to request quick Tunnel: 429 Too Many Requests\n"]
+        code, tunnels, out = self.run_with([failed, ["|  https://abc-def.trycloudflare.com  |\n"]])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(tunnels), 2)
+        self.assertIn("429 Too Many Requests", out)
+        self.assertIn("https://abc-def.trycloudflare.com", out)
+
+    def test_gives_up_after_the_last_try_and_keeps_the_site(self):
+        from tools import start_tunnel
+        failed = ["ERR failed to request quick Tunnel: 500\n"]
+        code, tunnels, out = self.run_with([failed] * start_tunnel.TUNNEL_TRIES)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(tunnels), start_tunnel.TUNNEL_TRIES)
+        self.assertIn("failed to request quick Tunnel: 500", out)
+        self.assertIn("http://localhost:8010/", out)
 
 
 class EngineSetupTests(SimpleTestCase):
