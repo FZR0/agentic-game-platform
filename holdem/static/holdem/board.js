@@ -202,11 +202,39 @@ window.GameBoard = (() => {
 
   let observed = null; // 已經在看大小變化的畫布
 
+  // 根字級相對 16px 的倍率（style.css 依文字大小設定改根字級）
+  // 牌桌的放大倍率：至少是文字大小的倍率（根字級 / 16），最多再放大 POKER_ZOOM 倍
+  //（2026-12-02 使用者：「德州撲克的介面實在是太小了」：名牌字原本 13px，比頁面的字小一大截）。
+  // 再放大會讓名牌降級（精簡級看不到名字、最小級連籌碼都沒有；641–1439px 也沒有座位清單），或要把牌桌拉高才放得下
+  //（拉高會超出畫面、被下方固定的按鈕列蓋住；牌桌寬度是照視窗高度算的）時，就少放大一點，最少是文字大小的倍率；
+  // 怎樣都要拉高才放得下就照最大倍率，交給 geometry（1280×800 開著 AI 教練的 6 人桌實測：約 1.14 倍、完整名牌）
+  const POKER_ZOOM = 1.15;
+  let zoomCache = null;
+  function tableZoom(width, n) {
+    const base = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
+    const key = `${width}|${n}|${base}`;
+    if (zoomCache?.key === key) return zoomCache.zoom;
+    // 先找不拉高牌桌時能達到的最高名牌等級，再取這個等級裡最大的倍率（例如 552px 寬的 6 人桌：放大到底是最小級、
+    // 連籌碼都看不到，少放大一點就是精簡級）
+    const rank = { full: 3, compact: 2, mini: 1 };
+    const max = base * POKER_ZOOM;
+    let zoom = max;
+    let best = 0;
+    for (let z = max; z >= base - 1e-9; z -= 0.01) {
+      const g = geometry(width / z, n);
+      const unstretched = g.H === Math.round(g.W / (n > BIG_TABLE ? 1.6 : 640 / 540));
+      if (unstretched && rank[g.level] > best) { best = rank[g.level]; zoom = z; }
+    }
+    zoomCache = { key, zoom };
+    return zoom;
+  }
+
   function draw(canvas, view) {
     if (observed !== canvas && window.ResizeObserver) {
       observed = canvas;
-      new ResizeObserver(() => { if (lastCall) render(lastCall[0], lastCall[1], before ? performance.now() - since : Infinity); })
-        .observe(canvas);
+      const redraw = () => { if (lastCall) render(lastCall[0], lastCall[1], before ? performance.now() - since : Infinity); };
+      new ResizeObserver(redraw).observe(canvas);
+      window.addEventListener("resize", redraw); // 改文字大小時畫布寬度可能不變，prefs.js 會發 resize
     }
     if (view.frame !== shown) {
       before = forward(shown, view.frame) && !REDUCED ? shown : null;
@@ -369,15 +397,20 @@ window.GameBoard = (() => {
     const n = frame.seats?.length || 0;
     // 顯示寬度取不到（牌桌還沒顯示）時當成 640；寬桌時讓 CSS 給牌桌更多寬度（style.css 的 .wide-table）
     canvas.classList.toggle("wide-table", n > BIG_TABLE);
-    G = geometry(canvas.clientWidth || 640, Math.max(n, 2));
+    canvas.classList.add("poker-table"); // style.css 讓牌桌比方形棋盤寬（牌桌比例 640:540，不是正方形）
+    // 文字大小（2026-12-02，設定視窗的小／中／大）：整張牌桌照倍率放大畫（tableZoom），
+    // 版面在除以倍率後的寬度上算，所以「不重疊、不出界」的檢查照樣成立，放不下時一樣是降級名牌而不是縮字
+    const width = canvas.clientWidth || 640;
+    const zoom = tableZoom(width, Math.max(n, 2));
+    G = geometry(width / zoom, Math.max(n, 2));
     const dpr = window.devicePixelRatio || 1;
-    const [pw, ph] = [Math.round(G.W * dpr), Math.round(G.H * dpr)];
+    const [pw, ph] = [Math.round(G.W * zoom * dpr), Math.round(G.H * zoom * dpr)];
     if (canvas.width !== pw || canvas.height !== ph) { // 改大小會清空畫布，只在不同時才設
       canvas.width = pw;
       canvas.height = ph;
     }
     const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, 0, 0);
     const spot = codeOf(view.spot);
     drawTable(ctx);
 
@@ -660,7 +693,8 @@ window.GameBoard = (() => {
     referenceKey,
     renderControls,
     renderSeats,
-    layout: geometry, // 量測用（2026-12-02）：layout(顯示寬度, 人數) 回傳選到的名牌等級與每個座位的外框
+    layout: geometry,
+    zoom: tableZoom, // 量測用：zoom(顯示寬度, 人數) 回傳牌桌實際的放大倍率 // 量測用（2026-12-02）：layout(顯示寬度, 人數) 回傳選到的名牌等級與每個座位的外框
     extraActions: [],
   };
 })();

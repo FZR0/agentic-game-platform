@@ -408,7 +408,8 @@ h1, h2, .game-name, .brand-text { font-family: var(--font-heading); letter-spaci
 /* 遊戲卡片：圖＋名稱＋一句介紹，下面是「開始對局」「怎麼玩」 */
 .game-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  /* 最小寬度用 rem（2026-12-02）：文字大小設成中、大時卡片跟著變寬，「跟 AI 下」「怎麼玩」兩顆按鈕才不會超出卡片 */
+  grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr));
   gap: 16px;
   margin: 0;
   padding: 0;
@@ -430,7 +431,8 @@ h1, h2, .game-name, .brand-text { font-family: var(--font-heading); letter-spaci
 .game-body { display: flex; flex: 1; flex-direction: column; gap: 4px; padding: 12px 14px 10px; }
 .game-name { font-size: 1.1875rem; font-weight: 700; }
 .game-tagline { color: var(--muted); font-size: 0.8125rem; line-height: 1.55; }
-.game-card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 14px 14px; }
+.game-card-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 4px 14px 14px; }
+.game-card-actions .button { min-width: 0; padding-inline: 8px; justify-content: center; }
 
 /* 對局清單的一列（首頁的繼續／最近對局、對局紀錄頁） */
 .row-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -558,10 +560,11 @@ h1, h2, .game-name, .brand-text { font-family: var(--font-heading); letter-spaci
   padding: 20px;
 }
 
-/* 棋盤依視窗高度縮放：棋盤、狀態列和下方的按鈕盡量一起放得進畫面。
+/* 棋盤依視窗高度縮放：棋盤、狀態列和下方的按鈕盡量一起放得進畫面。預留的高度用 rem（2026-12-02，原本 250px／306px，
+   文字大小設成中、大時頂端列、狀態列、按鈕都變高，棋盤下緣被固定的按鈕列蓋住；「小」時和原本一樣）。
    頂端有提示列（.notices，一排 40px 加列距約 56px）時再扣掉它的高度（2026-12-01：原本沒算到，棋盤下緣被固定的按鈕列蓋住） */
-.app { --board-max: min(680px, max(340px, calc(100vh - 250px))); }
-.app:has(> .notices > :not([hidden])) { --board-max: min(680px, max(340px, calc(100vh - 306px))); }
+.app { --board-max: min(680px, max(340px, calc(100vh - 15.625rem))); }
+.app:has(> .notices > :not([hidden])) { --board-max: min(680px, max(340px, calc(100vh - 19.125rem))); }
 
 /* 寬螢幕的左欄放 AI 教練或房間面板（2026-12-01）：左欄有東西時才分兩欄，左欄和棋盤靠在一起、整組置中
    （原本棋盤在剩下的寬度裡置中，中間空一大塊）。房間面板裡的 <dialog>（放大的 QR 碼）不算「有東西」。
@@ -1114,12 +1117,13 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 /* 撲克的座位清單（2026-12-01，board.js::renderSeats）：手機上牌桌縮成一半、座位字太小，完整資訊列在牌桌下方；640px 以上不顯示 */
 .board-info { display: none; margin: 10px 0 0; padding: 0; list-style: none; border: 1px solid var(--border);
   border-radius: var(--radius); background: var(--panel); overflow: hidden; }
-.board-info li { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; grid-template-areas: "no name chips" "no status cards";
+.board-info li { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; grid-template-areas: "no name cards" "no status chips";
   gap: 0 8px; padding: 6px 12px; border-top: 1px solid var(--border); font-size: 0.875rem; }
 .board-info li:first-child { border-top: none; }
 .board-info .seat-no { grid-area: no; align-self: center; color: var(--muted); font-weight: 700; }
+/* 名字和底牌在第一行、狀態和籌碼在第二行（2026-12-02）：多數座位沒有亮牌，名字幾乎獨佔一行，清單窄也不會被拆成「機器／人」 */
 .board-info .seat-name { grid-area: name; font-weight: 600; overflow-wrap: anywhere; }
-.board-info .seat-chips { grid-area: chips; text-align: right; font-variant-numeric: tabular-nums; }
+.board-info .seat-chips { grid-area: chips; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .board-info .seat-status { grid-area: status; color: var(--muted); font-size: 0.8125rem; }
 .board-info .seat-cards { grid-area: cards; text-align: right; font-weight: 700; white-space: nowrap; }
 .board-info .seat-cards .red { color: var(--warn); }
@@ -1127,7 +1131,7 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 .board-info li.me .seat-name { color: var(--accent); }
 .board-info li.folded, .board-info li.empty { opacity: 0.55; }
 .board-info li.won .seat-status { color: var(--minor); font-weight: 700; }
-@media (max-width: 640px), (min-width: 1440px) { .board-info:not([hidden]) { display: block; } }
+@media (max-width: 640px), (min-width: 1024px) { .board-info:not([hidden]) { display: block; } }
 /* 設定視窗（_settings_dialog.html，2026-12-02）：外觀、各遊戲預設、房間預設 */
 .settings-dialog { width: min(600px, calc(100vw - 24px)); max-height: min(88vh, 800px); padding: 0;
   border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
@@ -1162,6 +1166,9 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
   /* 第一排要放下「首頁 › 遊戲名稱」、AI 教練、頭像：間距和按鈕內距縮小一點（375px 寬量過） */
   .play-bar { column-gap: 6px; }
   .play-bar .coach-toggle { padding: 6px 9px; }
+  /* 字級用 px（2026-12-02）：文字大小設成中、大時第一排仍要放得下，否則頭像掉到第二排，棋盤或牌桌被往下推 */
+  .play-bar .crumbs, .play-bar .crumbs .brand { font-size: 17px; }
+  .play-bar .coach-toggle { font-size: 15px; }
 }
 .play-bar .account-menu > summary { padding: 3px; }
 .play-bar .account-menu > summary .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -1169,17 +1176,31 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
    左欄（AI 教練或房間面板）的兩欄規則在上面的 881px 那段；這裡只加第三欄 */
 .side-info { min-width: 0; }
 .side-info:not(:has(> #board-info:not([hidden]))) { display: none; }
-@media (min-width: 641px) and (max-width: 1439px) { .side-info { display: none; } }
+/* 座位清單在牌桌右邊（2026-12-02 起 1024px 以上，原本 1440px）：撲克的牌桌放大後，1280 寬時名牌常是精簡級、看不到名字，
+   右邊本來就空著。1024–1439px 左欄有 AI 教練或房間面板時排不下三欄，清單照舊不顯示 */
+@media (min-width: 641px) and (max-width: 1023px) { .side-info { display: none; } }
+@media (min-width: 1024px) and (max-width: 1439px) {
+  .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)) > .side-info { display: none; }
+}
+@media (min-width: 1024px) {
+  .app:has(> .side-info > #board-info:not([hidden])):not(:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog))) {
+    grid-template-columns: minmax(0, var(--board-max)) 17rem; grid-auto-flow: row dense; justify-content: center;
+  }
+  .app:has(> .side-info > #board-info:not([hidden])):not(:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog))) > .board-area { grid-column: 1; grid-row: span 2; }
+  .app:has(> .side-info > #board-info:not([hidden])):not(:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog))) > .side-info { grid-column: 2; grid-row: span 2; align-self: start;
+    position: sticky; top: 80px; }
+  .side-info .board-info { margin: 0; }
+}
 @media (min-width: 1440px) {
   .app { max-width: 1600px; }
   .app:has(> .side-info > #board-info:not([hidden])) {
-    grid-template-columns: minmax(0, var(--board-max)) 300px; grid-auto-flow: row dense; justify-content: center;
+    grid-template-columns: minmax(0, var(--board-max)) 17rem; grid-auto-flow: row dense; justify-content: center;
   }
   .app:has(> .side-info > #board-info:not([hidden])) > .board-area { grid-column: 1; grid-row: span 2; }
   .app:has(> .side-info > #board-info:not([hidden])) > .side-info { grid-column: 2; grid-row: span 2; align-self: start;
     position: sticky; top: 80px; }
   .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)):has(> .side-info > #board-info:not([hidden])) {
-    grid-template-columns: 400px minmax(0, var(--board-max)) 300px;
+    grid-template-columns: 400px minmax(0, var(--board-max)) 17rem;
   }
   .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)):has(> .side-info > #board-info:not([hidden])) > .board-area { grid-column: 2; }
   .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)):has(> .side-info > #board-info:not([hidden])) > .side-info { grid-column: 3; }
@@ -1194,9 +1215,13 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 .auth-card a:not(.button) { color: var(--accent); font-weight: 600; } /* 原本是瀏覽器預設的藍色連結，深色底上很突兀 */
 .auth-card .guest-form label { display: grid; gap: 4px; flex: 1 1 100%; font-weight: 600; }
 .auth-card .guest-form input, .auth-card .guest-form .button { width: 100%; }
+/* 撲克牌桌（2026-12-02 使用者：「德州撲克的介面實在是太小了」）：牌桌是 640:540 不是正方形，同樣的高度可以寬 1.185 倍，
+   最寬 920px。下面寬桌的規則寫在後面，11 人以上照寬桌 */
+.app:has(#board.poker-table) { --board-max: min(920px, max(340px, calc((100vh - 15.625rem) * 1.185))); }
+.app:has(> .notices > :not([hidden])):has(#board.poker-table) { --board-max: min(920px, max(340px, calc((100vh - 19.125rem) * 1.185))); }
 /* 撲克 11 人以上的寬桌（2026-12-02，board.js 在畫布加 .wide-table）：牌桌比例 16:10，可以比方形棋盤寬，仍受視窗高度限制 */
-.app:has(#board.wide-table) { --board-max: min(1100px, max(340px, calc((100vh - 250px) * 1.6))); }
-.app:has(> .notices > :not([hidden])):has(#board.wide-table) { --board-max: min(1100px, max(340px, calc((100vh - 306px) * 1.6))); }
+.app:has(#board.wide-table) { --board-max: min(1100px, max(340px, calc((100vh - 15.625rem) * 1.6))); }
+.app:has(> .notices > :not([hidden])):has(#board.wide-table) { --board-max: min(1100px, max(340px, calc((100vh - 19.125rem) * 1.6))); }
 /* 復盤的 ◀ ▶ 固定在畫面下緣（2026-12-02 巡視）：視窗矮時原本會被擠到畫面外，要往下捲才按得到 */
 .review-nav:not([hidden]) { position: sticky; bottom: 8px; z-index: 6; }
 /* 首頁、對局紀錄等一般頁面在寬螢幕放寬一點（2026-12-02 巡視），和對局頁的寬螢幕版面一致 */
