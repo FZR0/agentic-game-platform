@@ -6,6 +6,7 @@
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{{ module.name }} AI 教練</title>
   <link rel="icon" href="data:,">
+  {% include "arena/_theme.html" %}
   <link rel="stylesheet" href="{% static 'arena/style.css' %}?v={{ asset_version }}">
   {% include "arena/_fonts.html" %}
 </head>
@@ -100,6 +101,8 @@
         </div>
       </div>
     </nav>
+    {# 頭像選單（2026-12-02）：對局頁原本沒有，和其他頁不一致，也就打不開設定 #}
+    <div class="account-bar">{% include "arena/_account_menu.html" %}</div>
     <span id="llm-status" class="status warn" hidden></span>
     <span id="assistant-notice" class="status warn" role="status"{% if not handled.notice or ai_problem %} hidden{% endif %}>{{ handled.notice }}</span>
   </header>
@@ -272,6 +275,8 @@
   {{ viewer_name|json_script:"viewer-name" }}
   <script src="{% static module.board_script %}?v={{ asset_version }}"></script>
   <script src="{% static 'arena/vendor/qrcode.js' %}"></script>{# qrcode-generator 1.4.4（MIT），固定版本不會變，不用加版本號 #}
+  {% include "arena/_settings_dialog.html" %}
+  <script src="{% static 'arena/prefs.js' %}?v={{ asset_version }}"></script>
   <script src="{% static 'arena/app.js' %}?v={{ asset_version }}"></script>
 </body>
 </html>

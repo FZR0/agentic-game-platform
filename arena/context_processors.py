@@ -19,3 +19,18 @@ def active_room(request):
         return {}
     rooms = operations.active_rooms(user)
     return {"active_room": rooms[0] if rooms else None, "more_rooms": max(0, len(rooms) - 1)}
+
+
+def game_catalog(request):
+    """設定視窗（_settings_dialog.html，2026-12-02）用的選項目錄：每個遊戲的我執與開局設定欄位。
+    設定存在瀏覽器（prefs.js），這裡只是範本資料，不是新的請求，所以不經過 AI 助理（和 active_room 同性質）。"""
+    user = getattr(request, "user", None)
+    if not user or not user.is_authenticated:
+        return {}
+    from . import games
+    return {"game_catalog": [
+        {"key": module.key, "name": module.name, "seats": [[seat, name] for seat, name in module.seat_choices],
+         "fields": [{"name": f["name"], "label": f["label"], "options": [[v, t] for v, t in f["options"]],
+                     "default": f.get("default"), "pvp_only": bool(f.get("pvp_only"))} for f in module.settings_fields]}
+        for module in games.GAMES.values()]}
+

@@ -134,8 +134,10 @@
     <Content Include="arena\model_benchmarks_5080.json" />
     <Content Include="arena\model_benchmarks_research.json" />
     <Content Include="arena\static\arena\app.js" />
+    <Content Include="arena\static\arena\prefs.js" />
     <Content Include="arena\static\arena\style.css" />
     <Content Include="arena\static\arena\vendor\qrcode.js" />
+    <Content Include="arena\templates\arena\_account_menu.html" />
     <Content Include="arena\templates\arena\_ai_problem.html" />
     <Content Include="arena\templates\arena\_fonts.html" />
     <Content Include="arena\templates\arena\_game_row.html" />
@@ -143,6 +145,8 @@
     <Content Include="arena\templates\arena\_icons.html" />
     <Content Include="arena\templates\arena\_notices.html" />
     <Content Include="arena\templates\arena\_room_banner.html" />
+    <Content Include="arena\templates\arena\_settings_dialog.html" />
+    <Content Include="arena\templates\arena\_theme.html" />
     <Content Include="arena\templates\arena\base.html" />
     <Content Include="arena\templates\arena\guide.html" />
     <Content Include="arena\templates\arena\history.html" />
@@ -158,6 +162,11 @@
     <Content Include="CLAUDE.md" />
     <Content Include="docs\README.md" />
     <Content Include="docs\superpowers\plans\2026-12-01-frontend-polish.md" />
+    <Content Include="docs\superpowers\plans\2026-12-01-holdem-16-players.md" />
+    <Content Include="docs\superpowers\plans\2026-12-02-wide-layout-settings-guest.md" />
+    <Content Include="docs\superpowers\specs\2026-12-01-holdem-16-players-design.md" />
+    <Content Include="docs\superpowers\specs\2026-12-01-holdem-heads-up-open-design.md" />
+    <Content Include="docs\superpowers\specs\2026-12-02-wide-layout-settings-guest-design.md" />
     <Content Include="docs\交接.md" />
     <Content Include="docs\四種遊戲設計規劃.md" />
     <Content Include="gomoku\static\gomoku\board.js" />
@@ -208,6 +217,9 @@
     <Content Include="logs\故障報告\20261201-173730.txt" />
     <Content Include="logs\故障報告\20261201-174113.txt" />
     <Content Include="logs\故障報告\20261201-182715.txt" />
+    <Content Include="logs\故障報告\20261201-210348.txt" />
+    <Content Include="logs\故障報告\20261202-100643.txt" />
+    <Content Include="logs\故障報告\20261202-103458.txt" />
     <Content Include="README.md" />
     <Content Include="requirements.txt" />
     <Content Include="weiqi\static\weiqi\board.js" />
@@ -238,6 +250,7 @@
     <Folder Include="docs\logs\" />
     <Folder Include="docs\superpowers\" />
     <Folder Include="docs\superpowers\plans\" />
+    <Folder Include="docs\superpowers\specs\" />
     <Folder Include="gomoku\" />
     <Folder Include="gomoku\migrations\" />
     <Folder Include="gomoku\static\" />

@@ -39,8 +39,9 @@
   --font-heading: "Noto Serif TC", "Source Han Serif TC", "Songti TC", "Noto Sans TC", "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif;
 }
 
+/* 深色（2026-12-02 起可在設定視窗選）：系統是深色而且沒選淺色，或選了深色。兩處是同一組變數，改的時候一起改 */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #141618;
     --panel: #1d2023;
@@ -72,6 +73,38 @@
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
     --shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141618;
+  --panel: #1d2023;
+  --panel-2: #24282c;
+  --raised: #2b3034;
+  --text: #e9e6e0;
+  --muted: #a3a099;
+  --border: #2f3438;
+  --border-strong: #454b51;
+  --accent: #6fc39a;
+  --accent-strong: #8fd4b0;
+  --on-accent: #0d1a13;
+  --accent-soft: #1d3329;
+  --warn: #f2a39c;
+  --warn-soft: #3a2220;
+  --minor: #f3c766;
+  --tag-bg: #2a2f33;
+  --active: #353022;
+  --coord: #8ab4f8;
+  --coord-bg: #233247;
+  --ev-rule: #82d1a8;
+  --ev-rule-bg: #1d3329;
+  --ev-solved: #7fd3db;
+  --ev-solved-bg: #1a3236;
+  --ev-estimate: #f3c766;
+  --ev-estimate-bg: #3a3020;
+  --ev-cond: #cdaef7;
+  --ev-cond-bg: #2e2540;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 
 * { box-sizing: border-box; }
@@ -1058,3 +1091,34 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 .board-info li.folded, .board-info li.empty { opacity: 0.55; }
 .board-info li.won .seat-status { color: var(--minor); font-weight: 700; }
 @media (max-width: 640px) { .board-info:not([hidden]) { display: block; } }
+/* 設定視窗（_settings_dialog.html，2026-12-02）：外觀、各遊戲預設、房間預設 */
+.settings-dialog { width: min(600px, calc(100vw - 24px)); max-height: min(88vh, 800px); padding: 0;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.settings-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.settings-dialog-inner { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px; }
+.settings-dialog-head { display: flex; align-items: center; justify-content: space-between; }
+.settings-dialog h2 { margin: 0; font-size: 1.25rem; }
+.settings-dialog h3 { margin: 0 0 6px; font-size: 1rem; }
+.settings-dialog section { padding-top: 14px; border-top: 1px solid var(--border); }
+.settings-dialog section > .muted { margin: 0 0 10px; }
+.settings-dialog label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 0.875rem; font-weight: 600; }
+.prefs-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 14px; }
+.settings-dialog select { width: 100%; min-width: 0; } /* 選項文字長時不撐出欄寬 */
+.theme-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.theme-choices label { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 6px 14px;
+  border: 1px solid var(--border-strong); border-radius: 999px; cursor: pointer; }
+.theme-choices label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.theme-choices input { accent-color: var(--accent); }
+.settings-dialog-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding-top: 14px; border-top: 1px solid var(--border); }
+.settings-dialog-foot .muted { flex: 1 1 260px; margin: 0; }
+/* 對局頁頂端列的頭像（2026-12-02）：只顯示頭像，名稱留給螢幕閱讀器；手機上排在 AI 教練按鈕旁邊 */
+.play-bar .account-bar { order: 2; }
+@media (max-width: 640px) {
+  /* 第一排要放下「首頁 › 遊戲名稱」、AI 教練、頭像：間距和按鈕內距縮小一點（375px 寬量過） */
+  .play-bar { column-gap: 6px; }
+  .play-bar .coach-toggle { padding: 6px 9px; }
+}
+.play-bar .account-menu > summary { padding: 3px; }
+.play-bar .account-menu > summary .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+

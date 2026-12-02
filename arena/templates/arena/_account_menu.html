@@ -1,0 +1,22 @@
+{% comment %}
+帳號選單（2026-12-01 使用者要求整理前端）：原本名稱、設定帳號密碼、登出直接排在頂端列，手機上擠成兩排。
+頭像是名稱的第一個字；手機上只顯示頭像，名稱仍留給螢幕閱讀器。點選單外面或按 Esc 收起（prefs.js）。
+2026-12-02：抽出來給 base.html 與 play.html 共用，並加上「設定」（打開 _settings_dialog.html）。
+{% endcomment %}{% if user.is_authenticated %}
+<details class="account-menu">
+  <summary><span class="avatar{% if not user.has_usable_password %} guest{% endif %}" aria-hidden="true">{{ viewer_name|first }}</span><span class="account-name">{{ viewer_name }}</span></summary>
+  <div class="popover account-popover">
+    <p class="account-full">目前登入：{{ viewer_name }}</p>
+    <button type="button" class="menu-item" data-open-settings>設定</button>
+    {% if not user.has_usable_password %}{# 遊客：沒有密碼；輸入同一個名稱可以回來，別人也可以（2026-12-02） #}
+    <a class="menu-item" href="{% url 'upgrade' %}">設定帳號密碼</a>
+    <form method="post" action="{% url 'logout' %}" onsubmit="return confirm('確定要登出嗎？遊客沒有密碼：之後輸入同一個名稱可以回來，但別人輸入這個名稱也能進入。想保護下過的對局，請按「取消」，先設定帳號密碼。')">{% csrf_token %}<button type="submit" class="menu-item">登出</button></form>
+    {% else %}
+    {# Django 5 的登出只接受 POST #}
+    <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="menu-item">登出</button></form>
+    {% endif %}
+  </div>
+</details>
+{% else %}
+<a href="{% url 'login' %}">登入</a><a href="{% url 'signup' %}">註冊</a>
+{% endif %}

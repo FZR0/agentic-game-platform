@@ -5,7 +5,7 @@
   {% comment %}真人對戰（2026-11-08 使用者要求：開房間要從首頁一鍵進去）。2026-11-16 使用者要求「按下後直接建立對戰」：
      不先選遊戲，直接用第一個遊戲開好房間；房主在房間裡按「開始」前可以換遊戲（operations.change_room）{% endcomment %}
   <section class="section room-bar" id="create-room">
-    {% for game in games %}{% if forloop.first %}<a class="button primary" href="{% url 'arena:play' game.key %}?room=new">建立對戰房間</a>{% endif %}{% endfor %}
+    {% for game in games %}{% if forloop.first %}<a class="button primary" href="{% url 'arena:play' game.key %}?room=new" data-create-room>建立對戰房間</a>{% endif %}{% endfor %}
     <a class="button" href="{% url 'arena:join' %}">房間列表</a>
     {# 原本是一整段 60 多字的說明，2026-12-01 改成三個短點 #}
     <ul class="hint room-tips">

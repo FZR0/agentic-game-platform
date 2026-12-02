@@ -1283,9 +1283,26 @@ function syncSettingsForm(seat, settings) {
 // 首頁的「建立對戰房間」（?room=new）：先開好房間，再打開設定讓房主調整
 async function createRoom() {
   $("opponent").value = "pvp";
+  const room = window.Prefs?.roomDefaults();
+  const equity = document.querySelector('.game-setting[data-name="equity_table"]');
+  if (room && equity) equity.value = room.equity_table; // 房間預設：撲克要不要禁用勝率表（2026-12-02）
   updateOpponentFields();
   await newGame();
-  if (state.gameId !== null) setPopover("settings-panel", true);
+  if (state.gameId === null) return;
+  if (room?.lock === "random") await setRoomLock(true); // 房間預設要上鎖：密碼欄空白，伺服器產生隨機密碼
+  setPopover("settings-panel", true);
+}
+
+// 設定視窗的各遊戲預設（prefs.js，2026-12-02）：只在開新局、建立房間時套用；接著下、復盤、觀戰、加入房間照那一盤的設定。
+// 「對手」不在預設裡：預設真人的話每次打開遊戲頁都會開一個房間
+function applyGameDefaults() {
+  const saved = window.Prefs?.gameDefaults(CONFIG.key);
+  if (!saved) return;
+  const pick = (el, value) => {
+    if (value !== undefined && value !== null && [...el.options].some((o) => o.value === String(value))) el.value = String(value);
+  };
+  pick($("human-seat"), saved.seat);
+  document.querySelectorAll(".game-setting").forEach((el) => pick(el, saved.settings?.[el.dataset.name]));
 }
 
 // 玩家先下時等第一步才建立存檔，避免重新整理頁面就多出空的對局
@@ -2093,5 +2110,10 @@ if (openId) {
     if (opening.has("full") && state.watching) showNotice("座位已經坐滿，改成觀戰。開始前可以在聊天室和大家聊天。");
   });
 }
-else if (opening.get("room") === "new") createRoom();
-else newGame();
+else if (opening.get("room") === "new") {
+  applyGameDefaults();
+  createRoom();
+} else {
+  applyGameDefaults();
+  newGame();
+}

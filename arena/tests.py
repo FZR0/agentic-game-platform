@@ -1205,6 +1205,30 @@ class InviteShareTests(TestCase):
             self.assertIn(element, html)
 
 
+class SettingsDialogTests(TestCase):
+    """頭像選單的設定（使用者要求，2026-12-02）：每一頁都能打開；每個遊戲的每個設定欄位都要在目錄裡，
+    新增遊戲或欄位時忘了也會被抓到；深淺色要在樣式表之前套上，重新整理才不會閃一下錯的顏色。"""
+    client_class = AdminClient
+
+    def test_every_page_offers_the_dialog_with_every_game_setting(self):
+        for url in ("/", "/gomoku/"):
+            page = self.client.get(url).content.decode()
+            self.assertIn('id="settings-dialog"', page, url)
+            catalog = json.loads(page.split('id="game-catalog" type="application/json">')[1].split("</script>")[0])
+            for key, module in games.GAMES.items():
+                entry = next(g for g in catalog if g["key"] == key)
+                self.assertEqual({f["name"] for f in entry["fields"]}, {f["name"] for f in module.settings_fields}, (url, key))
+
+    def test_theme_is_applied_before_the_stylesheet(self):
+        for url in ("/", "/gomoku/"):
+            head = self.client.get(url).content.decode().split("</head>")[0]
+            self.assertLess(head.index("arena.theme"), head.index("style.css"), url)
+
+    def test_the_play_page_has_the_account_menu_too(self):
+        # 對局頁的頂端列原本沒有頭像選單，和其他頁不一致，也就打不開設定
+        self.assertIn('class="account-menu"', self.client.get("/gomoku/").content.decode())
+
+
 class IconButtonTests(TestCase):
     """圖示按鈕（2026-12-01）：原本用 ☰ ✕ ⏮ ◀ ▶ ⏭ ↑ ✦ 這些字元當圖示，各字型大小、粗細不一，⏮⏭ 在部分 Windows 字型會變成彩色 emoji，
     改成 SVG。只有圖示的按鈕一定要有讀得出來的名稱，鍵盤和螢幕閱讀器的使用者才知道它做什麼。"""
