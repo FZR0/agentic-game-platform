@@ -1153,3 +1153,7 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 /* 撲克 11 人以上的寬桌（2026-12-02，board.js 在畫布加 .wide-table）：牌桌比例 16:10，可以比方形棋盤寬，仍受視窗高度限制 */
 .app:has(#board.wide-table) { --board-max: min(1100px, max(340px, calc((100vh - 250px) * 1.6))); }
 .app:has(> .notices > :not([hidden])):has(#board.wide-table) { --board-max: min(1100px, max(340px, calc((100vh - 306px) * 1.6))); }
+/* 復盤的 ◀ ▶ 固定在畫面下緣（2026-12-02 巡視）：視窗矮時原本會被擠到畫面外，要往下捲才按得到 */
+.review-nav:not([hidden]) { position: sticky; bottom: 8px; z-index: 6; }
+/* 首頁、對局紀錄等一般頁面在寬螢幕放寬一點（2026-12-02 巡視），和對局頁的寬螢幕版面一致 */
+@media (min-width: 1440px) { .page { max-width: 1320px; } }
