@@ -228,6 +228,12 @@
     <main class="board-area">
       <p id="game-status" class="game-status"></p>
       <canvas id="board" width="640" height="640" aria-label="{{ module.name }}棋盤"></canvas>
+      {# 先選再確認（2026-12-02）：選好一手時出現在棋盤正下方，手機不用捲就按得到；app.js::chosenNow #}
+      <div id="place-confirm" class="place-confirm" role="group" aria-label="確認這一手" hidden>
+        <span id="place-confirm-text" aria-live="polite"></span>
+        <button id="place-cancel" type="button">取消</button>
+        <button id="place-ok" type="button" class="primary">確定</button>
+      </div>
       <div id="review-nav" class="review-nav" hidden>
         <button id="nav-first" title="第一手（Home）" aria-label="第一手"><svg class="icon" aria-hidden="true"><use href="#i-chevrons-left"></use></svg></button>
         <button id="nav-prev" title="上一手（←）" aria-label="上一手"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>

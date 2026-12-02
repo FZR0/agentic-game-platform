@@ -44,6 +44,8 @@ const state = {
   showNumbers: false,
   hover: null, // 滑鼠所在的可下點，顯示預覽
   pending: null, // 玩家剛下、伺服器還沒回應的一手，先畫出來
+  chosen: null, // 先選再確認（2026-12-02）：選好、還沒確認的一手
+  chosenAt: -1, // 選的時候有幾個局面；局面變了（對手下了、開新局）就作廢
   highlight: null, // 點選說明中的座標後固定標示的點
   hoverHighlight: null, // 滑過說明中的座標時暫時標示的點
   unread: 0, // AI 教練收起時累積的新思路數
@@ -165,13 +167,17 @@ function draw() {
     seatsFrame = state.frames[n];
     GameBoard.renderSeats(seatsFrame, $("board-info"));
   }
+  const chosen = chosenNow();
+  $("place-confirm").hidden = !chosen;
+  if (chosen) $("place-confirm-text").textContent = `已選 ${actionText(chosen)}`;
   GameBoard.draw(canvas, {
     frame: state.frames[n],
     actions: state.actions.slice(0, n),
     showNumbers: state.showNumbers,
-    hover: state.hover,
+    hover: chosen ? null : state.hover,
     hoverSeat: state.human,
     pending: state.pending,
+    chosen,
     marks: state.reviewing ? state.marks : null,
     spot: state.hoverHighlight || state.highlight,
   });
@@ -379,7 +385,7 @@ function resetView(human, settings, actions, frames, pvp = false, players = {}, 
   returnTimer = null;
   Object.assign(state, {
     human, settings, actions, frames, over: false, reviewing: false, viewAt: 0, marks: null,
-    hover: null, highlight: null, hoverHighlight: null, hiddenNotes: false, pvp, players, watching, owner: false,
+    hover: null, chosen: null, highlight: null, hoverHighlight: null, hiddenNotes: false, pvp, players, watching, owner: false,
     startsAt: null, starting: false, spectators: [], aiSeats: [], hostSeat: null, ownerName: null, closed: false, locked: false, roomPassword: "", table: null, myToken: null,
   });
   stopCountdown(); // 聊天不清掉：房主改房間設定時仍是同一個房間；開新局時由 newGame 清掉
@@ -1345,6 +1351,7 @@ async function newGame() {
 async function playAction(action) {
   state.busy = true;
   state.hover = null;
+  state.chosen = null;
   state.pending = action; // 伺服器回應前先畫出玩家這一手，不必等 Agent 想完才看到
   draw();
   updateButtons();
@@ -1408,19 +1415,67 @@ canvas.addEventListener("mouseleave", () => {
   }
 });
 
+// 先選再確認（2026-12-02，使用者：「行動裝置遊戲時會誤觸，應該要能夠先選要下哪裡，選好後就落子」）：
+// 點一下只標出這一手，再點同一個位置或按「確定」才送出。要不要這樣由設定視窗的「落子方式」決定（Prefs.confirmPlacement）。
+// 這一手是 board.js 湊出來的行動，合不合法仍由伺服器檢查；局面變了（對手下了、開新局、復盤）就作廢
+function chosenNow() {
+  if (!state.chosen || state.busy || state.chosenAt !== state.frames.length || !humanTurn()) return null;
+  return state.chosen;
+}
+// 一手對應到棋盤上的哪一點：五子棋、圍棋就是那一點；象棋、國際象棋是目的地（board.js 的 actionTarget）
+const chosenTarget = (action) => GameBoard.actionTarget?.(action) ?? action;
+
+function choose(action) {
+  state.chosen = action;
+  state.chosenAt = state.frames.length;
+  draw();
+  // 狀態列要短到手機上一行放得下：換成兩行會把棋盤往下推，第二下就點歪（2026-12-02 實測 H8 點成 H9）
+  setStatus(`已選 ${actionText(action)}，再點一下確定`);
+}
+
+function cancelChosen() {
+  if (!state.chosen) return;
+  state.chosen = null;
+  draw();
+  yourTurnStatus();
+}
+
+function confirmChosen() {
+  const action = chosenNow();
+  if (action) playAction(action);
+}
+
 canvas.addEventListener("click", (event) => {
   if (state.busy || !humanTurn()) return;
   const name = GameBoard.pointAt(canvas, event);
+  const chosen = chosenNow();
+  if (chosen && name && name === chosenTarget(chosen)) {
+    confirmChosen();
+    return;
+  }
+  let action = null;
   if (GameBoard.select) {
     // 要點兩下的遊戲（象棋：先選棋子再點目的地）：選好目的地時才回傳一步
-    const action = GameBoard.select(currentFrame(), name);
-    draw();
-    if (action) playAction(action);
-    else yourTurnStatus();  // 點了沒有合法步的棋子時，turnHint 會說明為什麼不能走
+    action = GameBoard.select(currentFrame(), name);
+    if (!action) {
+      state.chosen = null; // 重新選棋子，先前選好的那一步作廢
+      draw();
+      yourTurnStatus(); // 點了沒有合法步的棋子時，turnHint 會說明為什麼不能走
+      return;
+    }
   } else if (name && GameBoard.canPlay(currentFrame(), name)) {
-    playAction(name);
+    action = name;
+  } else {
+    return; // 點到不能下的地方：保留先前選的
   }
+  if (Prefs.confirmPlacement()) choose(action);
+  else playAction(action);
 });
+
+$("place-ok").addEventListener("click", confirmChosen);
+$("place-cancel").addEventListener("click", cancelChosen);
+// 設定視窗改成「點一下就下」時，已經選好的那一手不再等確認
+window.addEventListener("arena:place", () => { if (!Prefs.confirmPlacement()) cancelChosen(); });
 
 // ---- 說明 ----
 

@@ -1,2 +1,3 @@
 {# 深淺色（2026-12-02）：在載入樣式表之前就套上，重新整理才不會閃一下錯的顏色；值由設定視窗（prefs.js）寫入，system 時不設 data-theme，跟著系統 #}
-  <script>try { var theme = localStorage.getItem("arena.theme"); if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme; } catch (e) {}</script>
+{# 文字大小（2026-12-02，使用者：「設定可設文字大小 大中小」）：同樣先套上；沒選過是「中」，style.css 依 data-text-size 改根字級 #}
+  <script>try { var theme = localStorage.getItem("arena.theme"); if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme; var size = localStorage.getItem("arena.textSize"); document.documentElement.dataset.textSize = size === "small" || size === "large" ? size : "medium"; } catch (e) { document.documentElement.dataset.textSize = "medium"; }</script>

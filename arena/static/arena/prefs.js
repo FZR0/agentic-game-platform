@@ -33,6 +33,32 @@ window.Prefs = (() => {
     else delete document.documentElement.dataset.theme;
   }
 
+  // 文字大小（2026-12-02）：small／medium／large，沒選過是 medium；_theme.html 在載入樣式表前就照它設 data-text-size
+  const TEXT_KEY = "arena.textSize";
+  function textSize() {
+    const value = read(TEXT_KEY);
+    return value === "small" || value === "large" ? value : "medium";
+  }
+  function setTextSize(value) {
+    write(TEXT_KEY, value);
+    document.documentElement.dataset.textSize = value;
+    window.dispatchEvent(new Event("resize")); // 撲克牌桌等依大小重畫的元件跟著重排
+  }
+
+  // 落子方式（2026-12-02，使用者：「行動裝置遊戲時會誤觸，應該要能夠先選要下哪裡，選好後就落子」）：
+  // auto＝觸控螢幕先選再確認、滑鼠點一下就下；confirm＝一律先選再確認；direct＝一律點一下就下
+  const PLACE_KEY = "arena.place";
+  function placeMode() {
+    const value = read(PLACE_KEY);
+    return value === "confirm" || value === "direct" ? value : "auto";
+  }
+  const setPlaceMode = (value) => write(PLACE_KEY, value);
+  const TOUCH = window.matchMedia?.("(pointer: coarse)");
+  function confirmPlacement() {
+    const mode = placeMode();
+    return mode === "confirm" || (mode === "auto" && Boolean(TOUCH?.matches));
+  }
+
   // {seat, settings: {欄位: 值}}；沒設定過是 null。「對手」不在預設裡：預設真人的話每次打開遊戲頁都會開一個房間
   const gameDefaults = (key) => readJson(gameKey(key));
 
@@ -98,6 +124,8 @@ window.Prefs = (() => {
     if (!dialog) return;
     document.querySelectorAll("details.account-menu[open]").forEach((menu) => { menu.open = false; });
     dialog.querySelectorAll("input[name=theme]").forEach((input) => { input.checked = input.value === theme(); });
+    dialog.querySelectorAll("input[name=text-size]").forEach((input) => { input.checked = input.value === textSize(); });
+    dialog.querySelectorAll("input[name=place]").forEach((input) => { input.checked = input.value === placeMode(); });
     const games = catalog.map((g) => [g.key, g.name]);
     const here = gameOf(pageGame) ? pageGame : catalog[0]?.key;
     $("prefs-game").replaceWith(Object.assign(select(games, here), { id: "prefs-game" }));
@@ -113,6 +141,12 @@ window.Prefs = (() => {
   if (dialog) {
     dialog.querySelectorAll("input[name=theme]").forEach((input) => {
       input.addEventListener("change", () => { setTheme(input.value); saved(); });
+    });
+    dialog.querySelectorAll("input[name=text-size]").forEach((input) => {
+      input.addEventListener("change", () => { setTextSize(input.value); saved(); });
+    });
+    dialog.querySelectorAll("input[name=place]").forEach((input) => {
+      input.addEventListener("change", () => { setPlaceMode(input.value); saved(); window.dispatchEvent(new Event("arena:place")); });
     });
     dialog.addEventListener("change", (event) => {
       if (!["prefs-room-game", "prefs-room-lock", "prefs-room-equity"].includes(event.target.id)) return;
@@ -144,5 +178,5 @@ window.Prefs = (() => {
     document.querySelectorAll("details.account-menu[open]").forEach((menu) => { menu.open = false; menu.querySelector("summary").focus(); });
   });
 
-  return { theme, setTheme, gameDefaults, roomDefaults };
+  return { theme, setTheme, textSize, setTextSize, placeMode, confirmPlacement, gameDefaults, roomDefaults };
 })();

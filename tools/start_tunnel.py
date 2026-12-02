@@ -41,6 +41,9 @@ URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 TUNNEL_TRIES = 3  # cloudflared 沒拿到網址就結束時重開的總次數
 TUNNEL_WAIT = 60  # 每次最多等幾秒拿網址（平常 3–5 秒）
 RETRY_WAIT = 5  # 重試前等幾秒
+# Cloudflare 回 429（申請臨時通道太頻繁，被暫時限制）時，隔 5 秒重試只會再被擋（2026-12-02 連著 VPN 實際遇到，三次都是 429），
+# 所以改等這麼多秒乘上第幾次（30、60 秒）。連著 VPN 時對外 IP 可能和很多人共用，比較容易遇到
+RATE_LIMIT_WAIT = 30
 
 
 def ai_server_reachable():
@@ -150,8 +153,14 @@ def run(group, port, open_browser=True, over_tcp=False):
         print("沒有拿到通道網址。cloudflared 最後的訊息：")
         for line in last_lines:
             print("  " + line)
+        rate_limited = any(re.search(r"\b429\b", line) for line in last_lines)
+        if rate_limited:
+            print("Cloudflare 暫時限制申請臨時通道的次數（429：申請太頻繁）。連著 VPN 時對外的 IP 可能和很多人共用，比較容易遇到。")
         if attempt < TUNNEL_TRIES:
-            time.sleep(RETRY_WAIT)
+            wait = RATE_LIMIT_WAIT * attempt if rate_limited else RETRY_WAIT
+            if rate_limited:
+                print(f"等 {wait} 秒再試...")
+            time.sleep(wait)
     if url:
         print("\n" + "=" * 60)
         print(f"  對外網址：{url}")
@@ -164,7 +173,9 @@ def run(group, port, open_browser=True, over_tcp=False):
         if open_browser:
             webbrowser.open(url)
     else:
-        print(f"試了 {TUNNEL_TRIES} 次都沒有拿到通道網址，可能連不上 Cloudflare。網站仍在本機執行（http://localhost:{port}/）；按 Enter 結束。")
+        reason = ("Cloudflare 還在限制申請次數，過幾分鐘再開一次啟動器" if rate_limited
+                  else "可能連不上 Cloudflare")
+        print(f"試了 {TUNNEL_TRIES} 次都沒有拿到通道網址，{reason}。網站仍在本機執行（http://localhost:{port}/）；按 Enter 結束。")
     try:
         input()
     except (EOFError, KeyboardInterrupt):

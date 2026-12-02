@@ -127,7 +127,9 @@ window.GameBoard = (() => {
     flipped = view.hoverSeat === 2;
     const ctx = canvas.getContext("2d");
     CELL = (canvas.width - PAD * 2) / 8;
-    const board = view.pending ? withPending(frame.board, view.pending) : frame.board;
+    // 先選再確認（2026-12-02）：選好還沒確認的一步和送出中的一步一樣先畫出來
+    const moving = view.pending || view.chosen;
+    const board = moving ? withPending(frame.board, moving) : frame.board;
 
     ctx.fillStyle = "#3a2e24";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -145,13 +147,14 @@ window.GameBoard = (() => {
       ctx.fillText(String(i + 1), PAD / 2, cy);
     }
 
-    const last = view.pending || frame.last;
+    const last = moving || frame.last;
     for (const name of [last?.slice(0, 2), last?.slice(2, 4)]) {
       if (parse(name)) fillSquare(ctx, parse(name), "rgba(246, 214, 70, 0.55)");
     }
     if (frame.check) fillSquare(ctx, parse(frame.check), "rgba(217, 48, 37, 0.6)");
     if (selected) fillSquare(ctx, parse(selected), "rgba(26, 115, 232, 0.45)");
-    if (stuck && !view.pending) outline(ctx, parse(stuck), "rgba(60, 60, 60, 0.85)", 3, [CELL * 0.12, CELL * 0.08]);
+    if (view.chosen) outline(ctx, parse(view.chosen.slice(2, 4)), "#e67800", 5);
+    if (stuck && !moving) outline(ctx, parse(stuck), "rgba(60, 60, 60, 0.85)", 3, [CELL * 0.12, CELL * 0.08]);
     if (view.hover && !promoting) outline(ctx, parse(view.hover), "rgba(26, 115, 232, 0.8)", 3);
 
     for (let i = 0; i < 64; i++) {
@@ -263,6 +266,7 @@ window.GameBoard = (() => {
 
   return {
     draw, pointAt, canPlay, select, emptyFrame, actionText, turnHint,
+    actionTarget: (action) => action.slice(2, 4), // 先選再確認：再點一次目的地就是確定（升變也是目的地那一格）
     extraActions: [{ action: "resign", label: "認輸", confirm: "確定要認輸嗎？" }],
   };
 })();

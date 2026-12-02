@@ -110,6 +110,12 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
+/* 文字大小（2026-12-02，使用者：「介面太小」「設定可設文字大小 大中小」）：字級幾乎都用 rem，所以只改根字級。
+   「小」是改版前的大小（16px），預設的「中」大一號；_theme.html 在載入樣式表前依設定寫入 data-text-size */
+:root { font-size: 112.5%; }
+:root[data-text-size="small"] { font-size: 100%; }
+:root[data-text-size="large"] { font-size: 125%; }
+
 body {
   margin: 0;
   background: var(--bg);
@@ -160,7 +166,10 @@ a.button.primary:hover { background: var(--accent-strong); border-color: var(--a
 
 /* 手機、平板（觸控）時按鈕加高，比較好按 */
 @media (pointer: coarse) {
-  button, select, a.button, .menu-link, .site-nav a, .chips a { min-height: 42px; }
+  button, select, a.button, .menu-link, .site-nav a, .chips a { min-height: 44px; }
+  /* 對局的動作按鈕（撲克的棄牌、跟注…）拉開距離，免得手指按到隔壁那顆（2026-12-02 使用者回報誤觸） */
+  #game-actions { gap: 10px 12px; }
+  #game-actions button { min-height: 48px; padding-inline: 16px; }
 }
 
 input[type="text"], input[type="number"] {
@@ -454,6 +463,23 @@ h1, h2, .game-name, .brand-text { font-family: var(--font-heading); letter-spaci
 .result.draw, .result.ended { background: var(--tag-bg); color: var(--muted); }
 .result.unfinished { background: var(--ev-estimate-bg); color: var(--ev-estimate); }
 
+/* 首頁的單人／多人（2026-12-02）：兩張大卡片並排，窄螢幕上下疊；多人那張用強調色框，和單人一眼分得出來 */
+.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-bottom: 32px; }
+.mode-card { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow-sm); }
+.mode-card + .mode-card { border-color: var(--accent); background: var(--accent-soft); }
+.mode-head { display: flex; align-items: center; gap: 14px; }
+.mode-icon { flex: none; width: 48px; height: 48px; padding: 10px; border-radius: 50%; background: var(--accent);
+  fill: none; stroke: var(--on-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mode-badge { display: inline-block; padding: 0 10px; border-radius: 999px; background: var(--tag-bg); color: var(--muted);
+  font-size: 0.8125rem; font-weight: 700; line-height: 1.7; }
+.mode-card + .mode-card .mode-badge { background: var(--raised); color: var(--accent); }
+.mode-title { margin: 2px 0 0; font-size: 1.25rem; line-height: 1.35; }
+.mode-text { margin: 0; }
+.mode-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.mode-actions .button { min-width: 8em; justify-content: center; }
+.mode-card .room-tips { margin: 0; color: var(--muted); font-size: 0.875rem; }
+
 .home-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 0 28px; }
 
 /* 戰績：每個遊戲一列，勝負次數＋勝率長條 */
@@ -585,6 +611,16 @@ canvas {
   box-shadow: var(--shadow);
   cursor: pointer;
   touch-action: manipulation;
+}
+
+/* 先選再確認（2026-12-02）：棋盤正下方一條，「確定」最大、離「取消」遠一點，避免又誤觸 */
+.place-confirm { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; padding: 8px 10px 8px 14px;
+  border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft); font-weight: 600; }
+.place-confirm > span { flex: 1 1 auto; min-width: 0; }
+.place-confirm button { min-height: 44px; padding: 8px 16px; }
+.place-confirm .primary { min-width: 6.5em; }
+@media (max-width: 640px) {
+  .place-confirm { position: sticky; bottom: 8px; z-index: 5; box-shadow: var(--shadow); }
 }
 
 /* 復盤的 ⏮ ◀ ▶ ⏭：一條分段按鈕 */
@@ -907,6 +943,8 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 @media (max-width: 640px) {
   .topbar { padding: 8px 12px; }
   .app { padding: 12px 12px 20px; }
+  /* 手機上棋盤左右各多用 8px（2026-12-02 使用者：「五子棋盤太小」），比頁面邊距寬一點，圓角跟著縮小 */
+  .board-area > canvas { width: calc(100% + 16px); margin-inline: -8px; border-radius: 6px; }
   .notices { margin-bottom: 12px; }
   .page { padding: 20px 12px 40px; }
   button, select { padding: 6px 11px; }
@@ -928,7 +966,8 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
   /* 標誌、四個頁面和頭像排成一排（2026-12-01）：375px 寬剛好放得下 */
   .site-bar { gap: 8px; }
   .site-nav { gap: 2px; }
-  .site-nav a { padding: 7px 8px; font-size: 0.9375rem; }
+  /* 字級用 px：文字大小設成中、大時頂端列仍要排得進一排（2026-12-02），其他地方照樣跟著放大 */
+  .site-nav a { padding: 7px 8px; font-size: 15px; }
   /* 帳號選單只顯示頭像；名稱用視覺隱藏留給螢幕閱讀器。選單改以整條頂端列定位（同其他下拉面板） */
   .account-menu { position: static; }
   .account-menu > summary { padding: 3px; }
@@ -984,9 +1023,7 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 .guest-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 20px; padding-top: 16px;
   border-top: 1px solid var(--border); max-width: 520px; }
 .guest-form .hint { color: var(--muted); font-size: 0.9rem; }
-/* 建立對戰房間、觀戰（2026-11-08） */
-.room-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
-.room-bar .hint { color: var(--muted); font-size: 0.9rem; align-self: center; }
+/* 首頁多人卡片裡的房間說明（2026-11-08；2026-12-02 原本的 .room-bar 換成 .mode-card） */
 .room-tips { margin: 0; padding-left: 1.2em; line-height: 1.7; }
 .join-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 /* 房間鎖（2026-11-18）：房間成員下面，公開或上鎖；房主的密碼欄與按鈕 */
@@ -1109,6 +1146,13 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
   border: 1px solid var(--border-strong); border-radius: 999px; cursor: pointer; }
 .theme-choices label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .theme-choices input { accent-color: var(--accent); }
+.theme-choices + h3 { margin-top: 14px; }
+/* 落子方式（2026-12-02）：選項文字長，一個一排 */
+.choice-list { display: grid; gap: 6px; }
+.choice-list label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; font-weight: 500;
+  border: 1px solid var(--border-strong); border-radius: 10px; cursor: pointer; }
+.choice-list label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.choice-list input { flex: none; accent-color: var(--accent); }
 .settings-dialog-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
   padding-top: 14px; border-top: 1px solid var(--border); }
 .settings-dialog-foot .muted { flex: 1 1 260px; margin: 0; }

@@ -164,16 +164,17 @@ window.GameBoard = (() => {
     PAD_X = (canvas.width - CELL * 8) / 2;
     grid(ctx, canvas);
 
-    // 玩家剛走、伺服器還沒回應的一步先畫出來
+    // 玩家剛走、伺服器還沒回應的一步先畫出來；先選再確認（2026-12-02）時選好還沒確認的一步也照樣畫
     const board = frame.board.split("");
-    if (view.pending?.length === 4) {
-      const [a, b] = [parse(view.pending.slice(0, 2)), parse(view.pending.slice(2))];
+    const moving = view.pending || view.chosen;
+    if (moving?.length === 4) {
+      const [a, b] = [parse(moving.slice(0, 2)), parse(moving.slice(2))];
       if (a && b) {
         board[b[1] * 9 + b[0]] = board[a[1] * 9 + a[0]];
         board[a[1] * 9 + a[0]] = ".";
       }
     }
-    const last = view.pending || frame.last;
+    const last = moving || frame.last;
     if (last?.length === 4) {
       ring(ctx, last.slice(0, 2), "rgba(232, 69, 60, 0.6)", [4, 3], 2);
       ring(ctx, last.slice(2), "#e8453c", [], 3);
@@ -184,12 +185,13 @@ window.GameBoard = (() => {
       if (king >= 0) ring(ctx, FILES[king % 9] + Math.floor(king / 9), "#d93025", [], 5);
     }
 
-    const sel = view.pending ? null : currentSelection(frame);
+    const sel = moving ? null : currentSelection(frame);
     if (sel) {
       ring(ctx, sel, "#1e8e3e", [], 4);
       for (const t of targets(frame, sel)) dot(ctx, t, "rgba(30, 142, 62, 0.75)");
     }
-    if (stuck && !view.pending) ring(ctx, stuck, "rgba(90, 90, 90, 0.85)", [5, 4], 3);
+    if (view.chosen?.length === 4) ring(ctx, view.chosen.slice(2), "#e67800", [], 5);
+    if (stuck && !moving) ring(ctx, stuck, "rgba(90, 90, 90, 0.85)", [5, 4], 3);
     if (view.hover && view.hover !== sel) ring(ctx, view.hover, "rgba(30, 142, 62, 0.6)", [], 2);
     if (view.marks) {
       arrow(ctx, view.marks.played, "rgba(217, 48, 37, 0.85)");
@@ -245,6 +247,7 @@ window.GameBoard = (() => {
 
   return {
     draw, pointAt, canPlay, select, emptyFrame, turnHint,
+    actionTarget: (action) => action.slice(2, 4), // 先選再確認：再點一次目的地就是確定
     actionText: (action) => ACTION_TEXT[action] ?? action,
     extraActions: [{ action: "resign", label: "認輸", confirm: "確定要認輸嗎？" }],
   };

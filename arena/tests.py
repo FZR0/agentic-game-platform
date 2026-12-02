@@ -387,7 +387,9 @@ class TunnelRetryTests(SimpleTestCase):
                 return SimpleNamespace(stdout=iter(lines), kill=lambda: None)
 
         out = StringIO()
-        with patch.object(start_tunnel, "wait_until", return_value=True), patch.object(start_tunnel, "RETRY_WAIT", 0), \
+        self.waits = []
+        with patch.object(start_tunnel, "wait_until", return_value=True), \
+                patch.object(start_tunnel.time, "sleep", side_effect=self.waits.append), \
                 patch("builtins.input", side_effect=EOFError), patch("sys.stdout", out):
             code = start_tunnel.run(Group(), 8010, open_browser=False)
         return code, started, out.getvalue()
@@ -400,6 +402,21 @@ class TunnelRetryTests(SimpleTestCase):
         self.assertEqual(len(tunnels), 2)
         self.assertIn("429 Too Many Requests", out)
         self.assertIn("https://abc-def.trycloudflare.com", out)
+
+    def test_rate_limit_waits_longer_before_retrying(self):
+        # 2026-12-02 實際遇到：Cloudflare 回 429（申請太頻繁），隔 5 秒重試三次都被擋。429 時要等久一點、說明原因，
+        # 其他失敗照舊很快重試
+        from tools import start_tunnel
+        limited = ["quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed\n"]
+        code, tunnels, out = self.run_with([limited] * start_tunnel.TUNNEL_TRIES)
+        self.assertEqual(len(tunnels), start_tunnel.TUNNEL_TRIES)
+        self.assertEqual(self.waits, [start_tunnel.RATE_LIMIT_WAIT, start_tunnel.RATE_LIMIT_WAIT * 2])
+        self.assertGreater(start_tunnel.RATE_LIMIT_WAIT, start_tunnel.RETRY_WAIT)
+        self.assertIn("申請太頻繁", out)
+        self.assertIn("過幾分鐘再開一次", out)
+        # 時間戳裡湊巧有 4、2、9 不算 429
+        self.run_with([["2026-12-02T11:14:29Z ERR failed\n"], ["|  https://abc-def.trycloudflare.com  |\n"]])
+        self.assertEqual(self.waits, [start_tunnel.RETRY_WAIT])
 
     def test_gives_up_after_the_last_try_and_keeps_the_site(self):
         from tools import start_tunnel
@@ -1270,6 +1287,37 @@ class SettingsDialogTests(TestCase):
         # 對局頁的頂端列原本沒有頭像選單，和其他頁不一致，也就打不開設定
         self.assertIn('class="account-menu"', self.client.get("/gomoku/").content.decode())
 
+    def test_text_size_is_a_setting_applied_before_the_stylesheet(self):
+        # 2026-12-02 使用者：「介面太小，設定可設文字大小 大中小」。三個選項都要在設定視窗裡；
+        # 和深淺色一樣在樣式表之前套上，否則每次打開頁面字會先小後大跳一下
+        for url in ("/", "/gomoku/"):
+            page = self.client.get(url).content.decode()
+            for size in ("small", "medium", "large"):
+                self.assertIn(f'name="text-size" value="{size}"', page, url)
+            head = page.split("</head>")[0]
+            self.assertLess(head.index("arena.textSize"), head.index("style.css"), url)
+        css = (Path(settings.BASE_DIR) / "arena/static/arena/style.css").read_text(encoding="utf-8")
+        for size in ("small", "large"):
+            self.assertIn(f':root[data-text-size="{size}"]', css)
+
+    def test_placement_can_require_a_confirming_tap(self):
+        # 2026-12-02 使用者：「行動裝置遊戲時會誤觸，應該要能夠先選要下哪裡，選好後就落子」。
+        # 設定視窗能選落子方式，對局頁在棋盤正下方有「確定／取消」（手機不用捲就按得到）
+        page = self.client.get("/gomoku/").content.decode()
+        for mode in ("auto", "confirm", "direct"):
+            self.assertIn(f'name="place" value="{mode}"', page)
+        board = page.split('id="board"')[1]
+        self.assertLess(board.index('id="place-confirm"'), board.index('id="game-actions"'))
+        self.assertIn('id="place-ok"', board)
+        self.assertIn('id="place-cancel"', board)
+
+    def test_two_click_games_name_the_square_that_confirms_a_move(self):
+        # 象棋、國際象棋一步是「起點＋目的地」：先選再確認時，再點一次目的地才算確定，所以 board.js 要說出目的地；
+        # 少了它，app.js 會拿整步（h2e2）去比點到的格子，永遠對不上，只剩按鈕能確定
+        for app in ("xiangqi", "chessgame"):
+            js = (Path(settings.BASE_DIR) / app / "static" / app / "board.js").read_text(encoding="utf-8")
+            self.assertIn("actionTarget:", js, app)
+
 
 class IconButtonTests(TestCase):
     """圖示按鈕（2026-12-01）：原本用 ☰ ✕ ⏮ ◀ ▶ ⏭ ↑ ✦ 這些字元當圖示，各字型大小、粗細不一，⏮⏭ 在部分 Windows 字型會變成彩色 emoji，
@@ -1332,6 +1380,21 @@ class HomePageTests(TestCase):
         self.assertIn(f'/gomoku/?resume={played.id}"', html)
         self.assertNotIn(f'?resume={untouched.id}"', html)
         self.assertNotIn(f'?review={untouched.id}"', html)
+
+    def test_solo_and_multiplayer_are_told_apart_at_the_top(self):
+        # 2026-12-02 使用者：「首頁給出的信息不明確，要讓玩家看到頁面後就知道：要跟玩家玩要開房間，跟 AI 可以單人玩，
+        # 最好直接區分單人和多人」。開房間的按鈕只能在「多人」那一塊，遊戲卡片的按鈕寫明是跟 AI 下
+        html = self.client.get("/").content.decode()
+        solo = html.split('id="mode-solo"')[1].split('class="mode-card"')[0]
+        multi = html.split('id="mode-multi"')[1].split("</section>")[0]
+        self.assertIn("AI", solo)
+        self.assertNotIn("?room=new", solo)
+        self.assertIn("?room=new", multi)
+        self.assertIn("房間列表", multi)
+        self.assertLess(html.index('id="mode-multi"'), html.index('id="solo-games"'))
+        games_part = html.split('id="solo-games"')[1]
+        self.assertIn("跟 AI 下", games_part)
+        self.assertNotIn("?room=new", games_part)
 
     def test_record_counts_only_finished_games(self):
         # 勝率是「下完的對局裡贏了幾盤」；沒下完的不算輸，否則中途離開的對局會把勝率拉低
