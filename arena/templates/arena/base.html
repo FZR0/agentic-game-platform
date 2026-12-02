@@ -5,35 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}益智遊戲 AI 教練{% endblock %}</title>
   <link rel="icon" href="data:,">
+  {% include "arena/_theme.html" %}
   <link rel="stylesheet" href="{% static 'arena/style.css' %}?v={{ asset_version }}">
+  {% include "arena/_fonts.html" %}
 </head>
 <body>
   <header class="topbar site-bar">
     <a href="{% url 'arena:home' %}" class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">益智遊戲 AI 教練</span></a>
+    {% if user.is_authenticated %}{# 沒登入時這些頁面都只會轉回登入頁，不顯示（2026-12-02） #}
     <nav class="site-nav" aria-label="主要頁面">
       <a href="{% url 'arena:home' %}"{% if nav == "home" %} aria-current="page"{% endif %}>首頁</a>
       <a href="{% url 'arena:history' %}"{% if nav == "history" %} aria-current="page"{% endif %}>對局紀錄</a>
       <a href="{% url 'arena:guide' %}"{% if nav == "guide" %} aria-current="page"{% endif %}>怎麼玩</a>
       <a href="{% url 'arena:join' %}"{% if nav == "join" %} aria-current="page"{% endif %}>房間列表</a>
     </nav>
-    <div class="account-bar">
-      {% if user.is_authenticated %}
-        <span class="account-name">{{ viewer_name }}</span>
-        {% if not user.has_usable_password %}{# 遊客：沒有密碼，登出後就回不來 #}
-          <a href="{% url 'upgrade' %}">設定帳號密碼</a>
-          <form method="post" action="{% url 'logout' %}" onsubmit="return confirm('確定要登出嗎？遊客沒有密碼，登出後就回不到這個身分，下過的對局也看不到了。想保留的話按「取消」，先設定帳號密碼。')">{% csrf_token %}<button type="submit">登出</button></form>
-        {% else %}
-        {# Django 5 的登出只接受 POST #}
-        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">登出</button></form>
-        {% endif %}
-      {% else %}
-        <a href="{% url 'login' %}">登入</a><a href="{% url 'signup' %}">註冊</a>
-      {% endif %}
-    </div>
+    {% endif %}
+    <div class="account-bar">{% include "arena/_account_menu.html" %}</div>
   </header>
   <main class="page">
-    {% include "arena/_room_banner.html" %}
-    {% include "arena/_ai_problem.html" %}
+    {% include "arena/_notices.html" %}
     {# 查得出 AI 伺服器的問題時，上面的說明已經講了，不再重複一般的提示 #}
     {% if handled.notice and not ai_problem %}<p class="status warn page-notice" role="status">{{ handled.notice }}</p>{% endif %}
     {% for message in messages %}<p class="status warn page-notice" role="status">{{ message }}</p>{% endfor %}
@@ -59,5 +49,7 @@
       if (event.persisted) document.querySelectorAll("form button[disabled]").forEach((b) => { b.disabled = false; });
     });
   </script>
+  {% include "arena/_settings_dialog.html" %}
+  <script src="{% static 'arena/prefs.js' %}?v={{ asset_version }}"></script>
 </body>
 </html>

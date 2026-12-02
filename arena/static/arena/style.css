@@ -35,10 +35,13 @@
   --shadow-sm: 0 1px 2px rgba(70, 50, 20, 0.08), 0 1px 1px rgba(70, 50, 20, 0.04);
   --shadow: 0 12px 32px rgba(70, 50, 20, 0.16);
   --radius: 12px;
+  /* 標題字體（2026-12-01）：Noto Serif TC 由 _fonts.html 從 Google Fonts 載入，沒有網路時用系統的明體，Windows 沒有好看的明體就退回內文的黑體（不用細明體） */
+  --font-heading: "Noto Serif TC", "Source Han Serif TC", "Songti TC", "Noto Sans TC", "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif;
 }
 
+/* 深色（2026-12-02 起可在設定視窗選）：系統是深色而且沒選淺色，或選了深色。兩處是同一組變數，改的時候一起改 */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #141618;
     --panel: #1d2023;
@@ -71,9 +74,47 @@
     --shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
   }
 }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141618;
+  --panel: #1d2023;
+  --panel-2: #24282c;
+  --raised: #2b3034;
+  --text: #e9e6e0;
+  --muted: #a3a099;
+  --border: #2f3438;
+  --border-strong: #454b51;
+  --accent: #6fc39a;
+  --accent-strong: #8fd4b0;
+  --on-accent: #0d1a13;
+  --accent-soft: #1d3329;
+  --warn: #f2a39c;
+  --warn-soft: #3a2220;
+  --minor: #f3c766;
+  --tag-bg: #2a2f33;
+  --active: #353022;
+  --coord: #8ab4f8;
+  --coord-bg: #233247;
+  --ev-rule: #82d1a8;
+  --ev-rule-bg: #1d3329;
+  --ev-solved: #7fd3db;
+  --ev-solved-bg: #1a3236;
+  --ev-estimate: #f3c766;
+  --ev-estimate-bg: #3a3020;
+  --ev-cond: #cdaef7;
+  --ev-cond-bg: #2e2540;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+
+/* 文字大小（2026-12-02，使用者：「介面太小」「設定可設文字大小 大中小」）：字級幾乎都用 rem，所以只改根字級。
+   「小」是改版前的大小（16px），預設的「中」大一號；_theme.html 在載入樣式表前依設定寫入 data-text-size */
+:root { font-size: 112.5%; }
+:root[data-text-size="small"] { font-size: 100%; }
+:root[data-text-size="large"] { font-size: 125%; }
 
 body {
   margin: 0;
@@ -125,7 +166,10 @@ a.button.primary:hover { background: var(--accent-strong); border-color: var(--a
 
 /* 手機、平板（觸控）時按鈕加高，比較好按 */
 @media (pointer: coarse) {
-  button, select, a.button, .menu-link, .site-nav a, .chips a { min-height: 42px; }
+  button, select, a.button, .menu-link, .site-nav a, .chips a { min-height: 44px; }
+  /* 對局的動作按鈕（撲克的棄牌、跟注…）拉開距離，免得手指按到隔壁那顆（2026-12-02 使用者回報誤觸） */
+  #game-actions { gap: 10px 12px; }
+  #game-actions button { min-height: 48px; padding-inline: 16px; }
 }
 
 input[type="text"], input[type="number"] {
@@ -229,6 +273,23 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .account-bar { display: flex; align-items: center; gap: 8px; }
 .account-bar a { color: var(--muted); font-weight: 600; text-decoration: none; padding: 7px 10px; }
 .account-name { color: var(--muted); font-weight: 600; }
+/* 帳號選單（2026-12-01）：頭像＋名稱，點開是登入身分、設定帳號密碼（遊客）、登出 */
+/* 全站的 details 樣式（「查看電腦分析原文」那類展開區）是小字、灰色、上邊距 6px，帳號選單不要吃到：頂端列原本因此高了 4px */
+.account-menu { position: relative; margin: 0; color: var(--text); font-size: 0.9375rem; }
+.account-menu > summary { display: flex; align-items: center; gap: 8px; width: auto; padding: 3px 12px 3px 3px;
+  border: 1px solid var(--border); border-radius: 999px; list-style: none; }
+.account-menu > summary::-webkit-details-marker { display: none; }
+.account-menu > summary:hover, .account-menu[open] > summary { background: var(--panel-2); }
+.account-menu > summary .account-name { color: var(--text); }
+.avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent); font-size: 0.9rem; font-weight: 700; }
+.avatar.guest { outline: 1.5px dashed var(--accent); outline-offset: -1.5px; } /* 遊客：虛線，提醒還沒設定密碼 */
+.account-popover { width: min(260px, calc(100vw - 24px)); padding: 6px; }
+.account-full { margin: 6px 10px 8px; color: var(--muted); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.menu-item { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--text); font-size: 0.9375rem; font-weight: 600; text-align: left; text-decoration: none; }
+.menu-item:hover { background: var(--panel-2); }
+button.menu-item:hover:not(:disabled) { border-color: transparent; }
 .account-form { display: grid; gap: 12px; max-width: 360px; }
 .account-form label { display: grid; gap: 4px; font-weight: 600; }
 .account-form input { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border-strong);
@@ -236,7 +297,12 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .account-form .hint { margin: 0; color: var(--muted); font-size: 0.9rem; font-weight: normal; }
 .account-switch { margin-top: 16px; color: var(--muted); }
 
-.coach-toggle { font-weight: 600; }
+/* SVG 圖示（_icons.html，2026-12-01）：跟著文字的大小和顏色 */
+.icon { display: inline-block; flex: none; width: 1.15em; height: 1.15em; fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.2em; }
+.icon-button, .review-nav button, .ask-send { display: inline-flex; align-items: center; justify-content: center; }
+
+.coach-toggle { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .coach-toggle[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
 .badge {
@@ -271,9 +337,17 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .status.warn::before { background: var(--warn); }
 .page-notice { margin: 0 0 16px; }
 
-/* AI 伺服器出問題時的說明（arena/health.py）：平常收起，只顯示一行原因 */
-.ai-problem { margin: 0 0 16px; padding: 8px 14px; border-radius: 10px; background: var(--warn-soft); color: var(--text); font-size: 0.875rem; }
-.play-bar + .ai-problem { margin: 8px 16px 0; }
+/* 頁面頂端的提示列（_notices.html，2026-12-01）：「回到房間」在前、AI 伺服器的問題在後，
+   寬螢幕排在同一排、窄螢幕上下疊；兩個都收起來時整條不佔位 */
+.notices { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.notices:not(:has(> :not([hidden]))) { display: none; }
+/* 對局頁的提示列在 .app 的格線裡、橫跨每一欄：AI 教練打開時和「教練欄＋棋盤」那一組同寬 */
+.app > .notices { grid-column: 1 / -1; margin: 0; }
+
+/* AI 伺服器出問題時的說明（arena/health.py）：平常收起，只顯示一行原因；展開時佔滿整排 */
+.ai-problem { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 8px 14px; border-radius: 10px;
+  background: var(--warn-soft); color: var(--text); font-size: 0.875rem; }
+.ai-problem[open] { flex-basis: 100%; }
 .ai-problem summary { color: var(--warn); font-weight: 600; cursor: pointer; }
 .ai-problem-body p { margin: 8px 0 4px; }
 .ai-problem-body ol, .ai-problem-body ul { margin: 0; padding-left: 1.5em; }
@@ -310,6 +384,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 /* ---- 首頁、對局紀錄、怎麼玩 ---- */
 
 .page { max-width: 1100px; margin: 0 auto; padding: 28px 20px 56px; }
+/* 標題用明體（2026-12-01）：和內文的黑體分出層次，也比較有「棋館」的感覺 */
+h1, h2, .game-name, .brand-text { font-family: var(--font-heading); letter-spacing: 0.02em; }
 .page-title { margin: 0 0 20px; font-size: clamp(1.5rem, 3.5vw, 2rem); line-height: 1.3; }
 
 .section { margin-bottom: 32px; }
@@ -332,7 +408,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 /* 遊戲卡片：圖＋名稱＋一句介紹，下面是「開始對局」「怎麼玩」 */
 .game-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  /* 最小寬度用 rem（2026-12-02）：文字大小設成中、大時卡片跟著變寬，「跟 AI 下」「怎麼玩」兩顆按鈕才不會超出卡片 */
+  grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr));
   gap: 16px;
   margin: 0;
   padding: 0;
@@ -354,7 +431,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .game-body { display: flex; flex: 1; flex-direction: column; gap: 4px; padding: 12px 14px 10px; }
 .game-name { font-size: 1.1875rem; font-weight: 700; }
 .game-tagline { color: var(--muted); font-size: 0.8125rem; line-height: 1.55; }
-.game-card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 14px 14px; }
+.game-card-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 4px 14px 14px; }
+.game-card-actions .button { min-width: 0; padding-inline: 8px; justify-content: center; }
 
 /* 對局清單的一列（首頁的繼續／最近對局、對局紀錄頁） */
 .row-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -386,6 +464,23 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .result.loss { background: var(--warn-soft); color: var(--warn); }
 .result.draw, .result.ended { background: var(--tag-bg); color: var(--muted); }
 .result.unfinished { background: var(--ev-estimate-bg); color: var(--ev-estimate); }
+
+/* 首頁的單人／多人（2026-12-02）：兩張大卡片並排，窄螢幕上下疊；多人那張用強調色框，和單人一眼分得出來 */
+.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-bottom: 32px; }
+.mode-card { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow-sm); }
+.mode-card + .mode-card { border-color: var(--accent); background: var(--accent-soft); }
+.mode-head { display: flex; align-items: center; gap: 14px; }
+.mode-icon { flex: none; width: 48px; height: 48px; padding: 10px; border-radius: 50%; background: var(--accent);
+  fill: none; stroke: var(--on-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mode-badge { display: inline-block; padding: 0 10px; border-radius: 999px; background: var(--tag-bg); color: var(--muted);
+  font-size: 0.8125rem; font-weight: 700; line-height: 1.7; }
+.mode-card + .mode-card .mode-badge { background: var(--raised); color: var(--accent); }
+.mode-title { margin: 2px 0 0; font-size: 1.25rem; line-height: 1.35; }
+.mode-text { margin: 0; }
+.mode-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.mode-actions .button { min-width: 8em; justify-content: center; }
+.mode-card .room-tips { margin: 0; color: var(--muted); font-size: 0.875rem; }
 
 .home-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 0 28px; }
 
@@ -459,16 +554,41 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
 .app {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 28px;
+  gap: 16px 28px;
   max-width: 1240px;
   margin: 0 auto;
   padding: 20px;
 }
 
-.app.coach-open { grid-template-columns: 400px minmax(0, 1fr); }
+/* 棋盤依視窗高度縮放：棋盤、狀態列和下方的按鈕盡量一起放得進畫面。預留的高度用 rem（2026-12-02，原本 250px／306px，
+   文字大小設成中、大時頂端列、狀態列、按鈕都變高，棋盤下緣被固定的按鈕列蓋住；「小」時和原本一樣）。
+   頂端有提示列（.notices，一排 40px 加列距約 56px）時再扣掉它的高度（2026-12-01：原本沒算到，棋盤下緣被固定的按鈕列蓋住） */
+.app { --board-max: min(680px, max(340px, calc(100vh - 15.625rem))); }
+.app:has(> .notices > :not([hidden])) { --board-max: min(680px, max(340px, calc(100vh - 19.125rem))); }
 
-/* 棋盤依視窗高度縮放：棋盤、狀態列和下方的按鈕盡量一起放得進畫面 */
-.board-area { width: 100%; max-width: min(680px, max(340px, calc(100vh - 250px))); justify-self: center; }
+/* 寬螢幕的左欄放 AI 教練或房間面板（2026-12-01）：左欄有東西時才分兩欄，左欄和棋盤靠在一起、整組置中
+   （原本棋盤在剩下的寬度裡置中，中間空一大塊）。房間面板裡的 <dialog>（放大的 QR 碼）不算「有東西」。
+   dense：棋盤一定排在左欄第一塊的旁邊，不會因為左欄有兩塊而掉到下一列 */
+@media (min-width: 881px) {
+  .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)) {
+    grid-template-columns: 400px minmax(0, var(--board-max));
+    grid-auto-flow: row dense;
+    justify-content: center;
+  }
+  .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)) > :is(.coach, .room-panel) { grid-column: 1; }
+  .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)) > .board-area { grid-column: 2; grid-row: span 2; }
+  /* 有提示列時教練欄的起點被往下推約 56px（提示列 40px＋列距），高度也扣掉，剛打開頁面時下緣才不會超出視窗 */
+  .app:has(> .notices > :not([hidden])) > .coach { height: calc(100vh - 156px); }
+  /* AI 教練和房間面板同時出現（從「對戰紀錄」打開房間裡的復盤）時上下疊，教練不再撐滿整個視窗高 */
+  .app:has(> .room-panel > :not([hidden], dialog)) > .coach { position: static; height: 70vh; }
+}
+
+/* 房間面板（2026-12-01）：邀請、開始、對局玩家、房間成員；裡面都隱藏時不佔位 */
+.room-panel { display: flex; flex-direction: column; gap: 12px; align-self: start; min-width: 0; }
+.room-panel > :is(.invite, .room-start, .room-card) { margin: 0; }
+.room-panel:not(:has(> :not([hidden], dialog))) { display: none; }
+
+.board-area { width: 100%; max-width: var(--board-max); justify-self: center; }
 
 .game-status {
   display: flex;
@@ -494,6 +614,16 @@ canvas {
   box-shadow: var(--shadow);
   cursor: pointer;
   touch-action: manipulation;
+}
+
+/* 先選再確認（2026-12-02）：棋盤正下方一條，「確定」最大、離「取消」遠一點，避免又誤觸 */
+.place-confirm { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; padding: 8px 10px 8px 14px;
+  border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft); font-weight: 600; }
+.place-confirm > span { flex: 1 1 auto; min-width: 0; }
+.place-confirm button { min-height: 44px; padding: 8px 16px; }
+.place-confirm .primary { min-width: 6.5em; }
+@media (max-width: 640px) {
+  .place-confirm { position: sticky; bottom: 8px; z-index: 5; box-shadow: var(--shadow); }
 }
 
 /* 復盤的 ⏮ ◀ ▶ ⏭：一條分段按鈕 */
@@ -599,6 +729,7 @@ canvas {
 .ask-welcome p { margin: 0; }
 .ask-welcome .muted { max-width: 30em; font-size: 0.8125rem; }
 .ask-spark { color: var(--accent); font-size: 1.75rem; line-height: 1; }
+.ask-spark .icon { stroke-width: 1.6; }
 .ask-hello { font-size: 1.1875rem; font-weight: 700; }
 .ask-welcome:not([hidden]) + .answers { flex: 0 0 auto; }
 
@@ -804,8 +935,10 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 /* 平板與手機（880px 以下）：AI 教練排在棋盤下方、跟著頁面捲動，不再蓋住棋盤；
    app.js 的 NARROW 用同一個斷點，點了一則說明會把棋盤捲回畫面 */
 @media (max-width: 880px) {
-  .app.coach-open { grid-template-columns: minmax(0, 1fr); }
   .coach { position: static; order: 1; height: auto; }
+  /* 房間面板在棋盤上方（進房後第一件事是邀請朋友），提示列仍在最上面 */
+  .app > .notices { order: -2; }
+  .room-panel { order: -1; }
   .tab-panel, .ask-panel, .ask-panel .answers { overflow: visible; }
 }
 
@@ -813,6 +946,9 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 @media (max-width: 640px) {
   .topbar { padding: 8px 12px; }
   .app { padding: 12px 12px 20px; }
+  /* 手機上棋盤左右各多用 8px（2026-12-02 使用者：「五子棋盤太小」），比頁面邊距寬一點，圓角跟著縮小 */
+  .board-area > canvas { width: calc(100% + 16px); margin-inline: -8px; border-radius: 6px; }
+  .notices { margin-bottom: 12px; }
   .page { padding: 20px 12px 40px; }
   button, select { padding: 6px 11px; }
   .menu { position: static; }
@@ -830,7 +966,16 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 
   /* 首頁等頁面的導覽列：只留標誌 */
   .site-bar .brand-text { display: none; }
-  .site-nav a { padding: 7px 10px; }
+  /* 標誌、四個頁面和頭像排成一排（2026-12-01）：375px 寬剛好放得下 */
+  .site-bar { gap: 8px; }
+  .site-nav { gap: 2px; }
+  /* 字級用 px：文字大小設成中、大時頂端列仍要排得進一排（2026-12-02），其他地方照樣跟著放大 */
+  .site-nav a { padding: 7px 8px; font-size: 15px; }
+  /* 帳號選單只顯示頭像；名稱用視覺隱藏留給螢幕閱讀器。選單改以整條頂端列定位（同其他下拉面板） */
+  .account-menu { position: static; }
+  .account-menu > summary { padding: 3px; }
+  .account-menu > summary .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .account-popover { left: auto; right: 12px; width: min(260px, calc(100vw - 24px)); }
 
   /* 遊戲卡片改成橫的：左邊圖、右邊名稱，按鈕在下面 */
   .game-list { grid-template-columns: minmax(0, 1fr); gap: 10px; }
@@ -857,6 +1002,21 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 .room-code { font-size: 1.3rem; letter-spacing: 0.15em; color: var(--accent); }
 .invite-link { display: flex; gap: 8px; }
 .invite-link input { flex: 1; min-width: 0; }
+.invite-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.invite-actions:not(:has(button:not([hidden]))) { display: none; }
+.invite-qr { margin: 10px 0 0; text-align: center; }
+/* QR 碼固定白底（svg 自己畫），深色模式不跟著變，手機才掃得到 */
+.invite-qr-code { display: block; width: min(220px, 100%); margin: 0 auto; padding: 0; border: 0; background: none;
+  line-height: 0; cursor: zoom-in; }
+.invite-qr-code svg, .qr-dialog-code svg { width: 100%; height: auto; border-radius: 6px; }
+/* 放大的 QR 碼：佔滿螢幕較短的一邊，點任何地方關閉 */
+.qr-dialog { width: min(92vw, 80vh, 560px); padding: 16px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--panel); color: var(--text); box-shadow: var(--shadow); text-align: center; cursor: zoom-out; }
+.qr-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.qr-dialog:focus-visible { outline: none; } /* 打開時焦點在對話框本身，裡面沒有可操作的東西，不畫外框 */
+.qr-dialog-code { line-height: 0; }
+.qr-dialog p { margin: 10px 0 0; }
+.invite-qr figcaption { margin-top: 6px; font-size: 0.9rem; }
 .human-seats { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 0; }
 .human-seats legend { font-weight: 600; padding: 0 4px; }
 #human-seat-boxes { display: flex; flex-wrap: wrap; gap: 6px 14px; }
@@ -866,9 +1026,8 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 .guest-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 20px; padding-top: 16px;
   border-top: 1px solid var(--border); max-width: 520px; }
 .guest-form .hint { color: var(--muted); font-size: 0.9rem; }
-/* 建立對戰房間、觀戰（2026-11-08） */
-.room-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
-.room-bar .hint { color: var(--muted); font-size: 0.9rem; align-self: center; }
+/* 首頁多人卡片裡的房間說明（2026-11-08；2026-12-02 原本的 .room-bar 換成 .mode-card） */
+.room-tips { margin: 0; padding-left: 1.2em; line-height: 1.7; }
 .join-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 /* 房間鎖（2026-11-18）：房間成員下面，公開或上鎖；房主的密碼欄與按鈕 */
 .room-lock { padding-top: 8px; border-top: 1px solid var(--border); }
@@ -908,13 +1067,14 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
   .chat { right: 12px; bottom: 12px; height: min(420px, calc(100vh - 80px)); }
 }
 .row-meta .room-status { color: var(--accent); font-weight: 600; }
-/* 每一頁頂端的「回到房間」（2026-11-13）：對局頁在 .app 外面，自己留邊距；其他頁在 .page 裡面 */
-.room-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; box-sizing: border-box;
-  width: calc(100% - 40px); max-width: 1200px; margin: 12px auto 0; padding: 10px 14px; border: 1px solid var(--accent);
-  border-radius: var(--radius); background: var(--accent-soft); font-weight: 600; }
+/* 每一頁頂端的「回到房間」（2026-11-13）：在提示列（.notices）裡，2026-12-01 改成一行高的精簡樣式 */
+.room-banner { display: flex; flex: 1 1 auto; align-items: center; gap: 4px 12px; min-width: 0;
+  min-height: 40px; padding: 4px 5px 4px 14px; border: 1px solid var(--accent); border-radius: 10px;
+  background: var(--accent-soft); font-size: 0.875rem; font-weight: 600; }
 .room-banner[hidden] { display: none; }
-.page .room-banner { width: auto; margin: 0 0 16px; }
-@media (max-width: 640px) { .room-banner { width: calc(100% - 24px); margin-top: 8px; } .page .room-banner { width: auto; margin: 0 0 12px; } }
+.room-banner > span { flex: 1 1 auto; min-width: 0; }
+.room-banner a:not(.button) { color: var(--accent); font-weight: 600; }
+.room-banner a.button { padding: 3px 12px; font-size: 0.8125rem; }
 /* 房間的對局玩家與房間成員（2026-11-13 的玩家列表，2026-11-18 依使用者要求拆成兩塊） */
 .room-card { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--panel); }
@@ -952,3 +1112,117 @@ details ul { margin: 4px 0 0; padding-left: 18px; }
 /* 房間大廳的操作（2026-11-15）：小按鈕與「換到…」選單 */
 .room-card .room-action { padding: 2px 8px; font-size: 0.82rem; border-radius: 999px; }
 .room-card .room-action.danger:hover:not(:disabled) { border-color: var(--warn); color: var(--warn); }
+/* 更窄的手機（370px 以下，例如 360px 的 Android）：拿掉頂端列的標誌（「首頁」連結就是回首頁），讓頁面和頭像仍排在同一排 */
+@media (max-width: 370px) { .site-bar .brand { display: none; } }
+/* 撲克的座位清單（2026-12-01，board.js::renderSeats）：手機上牌桌縮成一半、座位字太小，完整資訊列在牌桌下方；640px 以上不顯示 */
+.board-info { display: none; margin: 10px 0 0; padding: 0; list-style: none; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.board-info li { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; grid-template-areas: "no name cards" "no status chips";
+  gap: 0 8px; padding: 6px 12px; border-top: 1px solid var(--border); font-size: 0.875rem; }
+.board-info li:first-child { border-top: none; }
+.board-info .seat-no { grid-area: no; align-self: center; color: var(--muted); font-weight: 700; }
+/* 名字和底牌在第一行、狀態和籌碼在第二行（2026-12-02）：多數座位沒有亮牌，名字幾乎獨佔一行，清單窄也不會被拆成「機器／人」 */
+.board-info .seat-name { grid-area: name; font-weight: 600; overflow-wrap: anywhere; }
+.board-info .seat-chips { grid-area: chips; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.board-info .seat-status { grid-area: status; color: var(--muted); font-size: 0.8125rem; }
+.board-info .seat-cards { grid-area: cards; text-align: right; font-weight: 700; white-space: nowrap; }
+.board-info .seat-cards .red { color: var(--warn); }
+.board-info li.turn { background: var(--active); }
+.board-info li.me .seat-name { color: var(--accent); }
+.board-info li.folded, .board-info li.empty { opacity: 0.55; }
+.board-info li.won .seat-status { color: var(--minor); font-weight: 700; }
+@media (max-width: 640px), (min-width: 1024px) { .board-info:not([hidden]) { display: block; } }
+/* 設定視窗（_settings_dialog.html，2026-12-02）：外觀、各遊戲預設、房間預設 */
+.settings-dialog { width: min(600px, calc(100vw - 24px)); max-height: min(88vh, 800px); padding: 0;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.settings-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.settings-dialog-inner { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px; }
+.settings-dialog-head { display: flex; align-items: center; justify-content: space-between; }
+.settings-dialog h2 { margin: 0; font-size: 1.25rem; }
+.settings-dialog h3 { margin: 0 0 6px; font-size: 1rem; }
+.settings-dialog section { padding-top: 14px; border-top: 1px solid var(--border); }
+.settings-dialog section > .muted { margin: 0 0 10px; }
+.settings-dialog label { display: grid; gap: 4px; margin-bottom: 10px; font-size: 0.875rem; font-weight: 600; }
+.prefs-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 14px; }
+.settings-dialog select { width: 100%; min-width: 0; } /* 選項文字長時不撐出欄寬 */
+.theme-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.theme-choices label { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 6px 14px;
+  border: 1px solid var(--border-strong); border-radius: 999px; cursor: pointer; }
+.theme-choices label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.theme-choices input { accent-color: var(--accent); }
+.theme-choices + h3 { margin-top: 14px; }
+/* 落子方式（2026-12-02）：選項文字長，一個一排 */
+.choice-list { display: grid; gap: 6px; }
+.choice-list label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; font-weight: 500;
+  border: 1px solid var(--border-strong); border-radius: 10px; cursor: pointer; }
+.choice-list label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.choice-list input { flex: none; accent-color: var(--accent); }
+.settings-dialog-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding-top: 14px; border-top: 1px solid var(--border); }
+.settings-dialog-foot .muted { flex: 1 1 260px; margin: 0; }
+/* 對局頁頂端列的頭像（2026-12-02）：只顯示頭像，名稱留給螢幕閱讀器；手機上排在 AI 教練按鈕旁邊 */
+.play-bar .account-bar { order: 2; }
+@media (max-width: 640px) {
+  /* 第一排要放下「首頁 › 遊戲名稱」、AI 教練、頭像：間距和按鈕內距縮小一點（375px 寬量過） */
+  .play-bar { column-gap: 6px; }
+  .play-bar .coach-toggle { padding: 6px 9px; }
+  /* 字級用 px（2026-12-02）：文字大小設成中、大時第一排仍要放得下，否則頭像掉到第二排，棋盤或牌桌被往下推 */
+  .play-bar .crumbs, .play-bar .crumbs .brand { font-size: 17px; }
+  .play-bar .coach-toggle { font-size: 15px; }
+}
+.play-bar .account-menu > summary { padding: 3px; }
+.play-bar .account-menu > summary .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* 寬螢幕（1440px 以上，2026-12-02 使用者回報「視窗最大化後反而很空」）：內容放寬到 1600；撲克的座位清單是第三欄。
+   左欄（AI 教練或房間面板）的兩欄規則在上面的 881px 那段；這裡只加第三欄 */
+.side-info { min-width: 0; }
+.side-info:not(:has(> #board-info:not([hidden]))) { display: none; }
+/* 座位清單在牌桌右邊（2026-12-02 起 1024px 以上，原本 1440px）：撲克的牌桌放大後，1280 寬時名牌常是精簡級、看不到名字，
+   右邊本來就空著。1024–1439px 左欄有 AI 教練或房間面板時排不下三欄，清單照舊不顯示 */
+@media (min-width: 641px) and (max-width: 1023px) { .side-info { display: none; } }
+@media (min-width: 1024px) and (max-width: 1439px) {
+  .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)) > .side-info { display: none; }
+}
+@media (min-width: 1024px) {
+  .app:has(> .side-info > #board-info:not([hidden])):not(:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog))) {
+    grid-template-columns: minmax(0, var(--board-max)) 17rem; grid-auto-flow: row dense; justify-content: center;
+  }
+  .app:has(> .side-info > #board-info:not([hidden])):not(:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog))) > .board-area { grid-column: 1; grid-row: span 2; }
+  .app:has(> .side-info > #board-info:not([hidden])):not(:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog))) > .side-info { grid-column: 2; grid-row: span 2; align-self: start;
+    position: sticky; top: 80px; }
+  .side-info .board-info { margin: 0; }
+}
+@media (min-width: 1440px) {
+  .app { max-width: 1600px; }
+  .app:has(> .side-info > #board-info:not([hidden])) {
+    grid-template-columns: minmax(0, var(--board-max)) 17rem; grid-auto-flow: row dense; justify-content: center;
+  }
+  .app:has(> .side-info > #board-info:not([hidden])) > .board-area { grid-column: 1; grid-row: span 2; }
+  .app:has(> .side-info > #board-info:not([hidden])) > .side-info { grid-column: 2; grid-row: span 2; align-self: start;
+    position: sticky; top: 80px; }
+  .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)):has(> .side-info > #board-info:not([hidden])) {
+    grid-template-columns: 400px minmax(0, var(--board-max)) 17rem;
+  }
+  .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)):has(> .side-info > #board-info:not([hidden])) > .board-area { grid-column: 2; }
+  .app:has(> .coach:not([hidden]), > .room-panel > :not([hidden], dialog)):has(> .side-info > #board-info:not([hidden])) > .side-info { grid-column: 3; }
+  .side-info .board-info { margin: 0; }
+}
+/* 登入、註冊、升級：置中的卡片（2026-12-02） */
+.auth-card { max-width: 460px; margin: 5vh auto 0; padding: 28px 28px 24px; border: 1px solid var(--border);
+  border-radius: 16px; background: var(--panel); box-shadow: var(--shadow-sm); }
+.auth-card .account-form, .auth-card .guest-form { max-width: none; }
+.auth-card .account-form .button { width: 100%; }
+
+.auth-card a:not(.button) { color: var(--accent); font-weight: 600; } /* 原本是瀏覽器預設的藍色連結，深色底上很突兀 */
+.auth-card .guest-form label { display: grid; gap: 4px; flex: 1 1 100%; font-weight: 600; }
+.auth-card .guest-form input, .auth-card .guest-form .button { width: 100%; }
+/* 撲克牌桌（2026-12-02 使用者：「德州撲克的介面實在是太小了」）：牌桌是 640:540 不是正方形，同樣的高度可以寬 1.185 倍，
+   最寬 920px。下面寬桌的規則寫在後面，11 人以上照寬桌 */
+.app:has(#board.poker-table) { --board-max: min(920px, max(340px, calc((100vh - 15.625rem) * 1.185))); }
+.app:has(> .notices > :not([hidden])):has(#board.poker-table) { --board-max: min(920px, max(340px, calc((100vh - 19.125rem) * 1.185))); }
+/* 撲克 11 人以上的寬桌（2026-12-02，board.js 在畫布加 .wide-table）：牌桌比例 16:10，可以比方形棋盤寬，仍受視窗高度限制 */
+.app:has(#board.wide-table) { --board-max: min(1100px, max(340px, calc((100vh - 15.625rem) * 1.6))); }
+.app:has(> .notices > :not([hidden])):has(#board.wide-table) { --board-max: min(1100px, max(340px, calc((100vh - 19.125rem) * 1.6))); }
+/* 復盤的 ◀ ▶ 固定在畫面下緣（2026-12-02 巡視）：視窗矮時原本會被擠到畫面外，要往下捲才按得到 */
+.review-nav:not([hidden]) { position: sticky; bottom: 8px; z-index: 6; }
+/* 首頁、對局紀錄等一般頁面在寬螢幕放寬一點（2026-12-02 巡視），和對局頁的寬螢幕版面一致 */
+@media (min-width: 1440px) { .page { max-width: 1320px; } }

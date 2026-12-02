@@ -217,7 +217,7 @@ def signup(request):
 
 
 def is_guest(user):
-    """遊客＝沒有可用密碼的帳號（只能從建立它的瀏覽器登入）。不看名稱：註冊時也可以取「遊客-」開頭的名字。"""
+    """遊客＝沒有可用密碼的帳號（2026-12-02 起輸入同一個名稱就能回到它，見 _guest_named）。不看名稱：註冊時也可以取「遊客-」開頭的名字。"""
     return user.is_authenticated and not user.has_usable_password()
 
 
@@ -235,6 +235,10 @@ def guest(request):
         next_url = request.GET.get("next")
         return redirect_to_login(next_url) if next_url else redirect("login")
     if not request.user.is_authenticated:
+        returning = _guest_named(request.POST.get("name", ""))
+        if returning:
+            login(request, returning)  # 也會記一筆登入紀錄
+            return redirect(_safe_next(request))
         form = GuestForm(request.POST)
         if form.is_valid():
             user = _create_guest(form)
@@ -245,6 +249,17 @@ def guest(request):
                 "form": AuthenticationForm(request), "guest_form": form,
                 "next": request.POST.get("next", ""), **_page_context()})
     return redirect(_safe_next(request))
+
+
+def _guest_named(name):
+    """同名的遊客就是同一個人（使用者決定，2026-12-02，做法 B）：輸入的名稱屬於某個遊客（沒有可用密碼）就回到那個帳號，
+    下過的對局都在。別人輸入這個名稱也能進入，這個風險由遊客自己承擔（遊客說明與登出確認都有寫）；
+    有密碼的帳號（含升級過的遊客）不行。照別人看到的樣子輸入「名稱（遊客）」也認得。"""
+    name = name.strip()
+    if name.endswith(GUEST_MARK):
+        name = name[:-len(GUEST_MARK)].strip()
+    profile = Profile.objects.filter(name__iexact=name).select_related("user").first() if name else None
+    return profile.user if profile and not profile.user.has_usable_password() else None
 
 
 def _create_guest(form):

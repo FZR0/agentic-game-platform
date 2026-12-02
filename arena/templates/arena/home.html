@@ -2,13 +2,44 @@
 {% block content %}
   <h1 class="page-title">今天想玩什麼？</h1>
 
-  {% comment %}真人對戰（2026-11-08 使用者要求：開房間要從首頁一鍵進去）。2026-11-16 使用者要求「按下後直接建立對戰」：
-     不先選遊戲，直接用第一個遊戲開好房間；房主在房間裡按「開始」前可以換遊戲（operations.change_room）{% endcomment %}
-  <section class="section room-bar" id="create-room">
-    {% for game in games %}{% if forloop.first %}<a class="button primary" href="{% url 'arena:play' game.key %}?room=new">建立對戰房間</a>{% endif %}{% endfor %}
-    <a class="button" href="{% url 'arena:join' %}">房間列表</a>
-    <span class="hint">房間預設公開，大家在「房間列表」就看得到；想只讓朋友進來，在房間裡上鎖，再把房間編號和密碼傳給朋友。按「開始」之前都還能換遊戲、改設定。打完一盤會回到房間，可以接著再打。</span>
-  </section>
+  {% comment %}單人與多人分開（2026-12-02 使用者：「首頁給出的信息不明確，要讓玩家看到頁面後就知道：要跟玩家玩要開房間，
+     跟 AI 可以單人玩，最好直接區分單人和多人」）。圖示是 Lucide（ISC）的 user、users。
+     真人對戰（2026-11-08）：開房間從首頁一鍵進去；2026-11-16 起一按就用第一個遊戲開好房間，房主在房間裡按「開始」前可以換遊戲
+     （operations.change_room）。建立對戰房間的連結文字有測試整段比對，屬性順序別改{% endcomment %}
+  <div class="modes">
+    <section class="mode-card" aria-labelledby="mode-solo">
+      <div class="mode-head">
+        <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <div>
+          <span class="mode-badge">單人</span>
+          <h2 id="mode-solo" class="mode-title">自己跟 AI 下</h2>
+        </div>
+      </div>
+      <p class="mode-text">不用等人，電腦當你的對手。選一個遊戲就能開始，下完可以請 AI 教練復盤。</p>
+      <div class="mode-actions">
+        <a class="button primary" href="#solo-games">選遊戲開始</a>
+      </div>
+    </section>
+
+    <section class="mode-card" id="create-room" aria-labelledby="mode-multi">
+      <div class="mode-head">
+        <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <div>
+          <span class="mode-badge">多人</span>
+          <h2 id="mode-multi" class="mode-title">跟朋友或其他玩家對戰</h2>
+        </div>
+      </div>
+      <p class="mode-text">要跟真人玩，先開一個房間，再把房間編號或邀請連結傳給朋友；也可以到房間列表加入別人的房間。</p>
+      <div class="mode-actions">
+        {% for game in games %}{% if forloop.first %}<a class="button primary" data-create-room href="{% url 'arena:play' game.key %}?room=new">建立對戰房間</a>{% endif %}{% endfor %}
+        <a class="button" href="{% url 'arena:join' %}">房間列表</a>
+      </div>
+      <ul class="hint room-tips">
+        <li>房間預設公開，在「房間列表」看得到；想只讓朋友進來就上鎖</li>
+        <li>按「開始」前都能換遊戲、改設定；打完一盤會回到房間</li>
+      </ul>
+    </section>
+  </div>
 
   {% if resume %}
   <section class="section">
@@ -22,8 +53,8 @@
   </section>
   {% endif %}
 
-  <section class="section">
-    <h2 class="section-title">選一個遊戲</h2>
+  <section class="section" id="solo-games">
+    <h2 class="section-title">單人：選一個遊戲跟 AI 下</h2>
     <ul class="game-list">
       {% for game in games %}
       <li class="game-card">
@@ -35,7 +66,7 @@
           </span>
         </a>
         <div class="game-card-actions">
-          <a class="button primary" href="{% url 'arena:play' game.key %}">開始對局</a>
+          <a class="button primary" href="{% url 'arena:play' game.key %}">跟 AI 下</a>
           <a class="button" href="{% url 'arena:guide' %}#{{ game.key }}">怎麼玩</a>
         </div>
       </li>

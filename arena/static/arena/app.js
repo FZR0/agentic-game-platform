@@ -44,6 +44,8 @@ const state = {
   showNumbers: false,
   hover: null, // 滑鼠所在的可下點，顯示預覽
   pending: null, // 玩家剛下、伺服器還沒回應的一手，先畫出來
+  chosen: null, // 先選再確認（2026-12-02）：選好、還沒確認的一手
+  chosenAt: -1, // 選的時候有幾個局面；局面變了（對手下了、開新局）就作廢
   highlight: null, // 點選說明中的座標後固定標示的點
   hoverHighlight: null, // 滑過說明中的座標時暫時標示的點
   unread: 0, // AI 教練收起時累積的新思路數
@@ -156,16 +158,26 @@ function showNotice(text) {
 const currentIndex = () => (state.reviewing ? state.viewAt : state.frames.length - 1);
 const currentFrame = () => state.frames[currentIndex()];
 
+let seatsFrame = null; // 座位清單（GameBoard.renderSeats）上次畫的 frame：滑鼠移動也會重畫畫布，清單只在 frame 換了時重建
+
 function draw() {
   if (!state.frames.length) return;
   const n = currentIndex();
+  if (GameBoard.renderSeats && state.frames[n] !== seatsFrame) {
+    seatsFrame = state.frames[n];
+    GameBoard.renderSeats(seatsFrame, $("board-info"));
+  }
+  const chosen = chosenNow();
+  $("place-confirm").hidden = !chosen;
+  if (chosen) $("place-confirm-text").textContent = `已選 ${actionText(chosen)}`;
   GameBoard.draw(canvas, {
     frame: state.frames[n],
     actions: state.actions.slice(0, n),
     showNumbers: state.showNumbers,
-    hover: state.hover,
+    hover: chosen ? null : state.hover,
     hoverSeat: state.human,
     pending: state.pending,
+    chosen,
     marks: state.reviewing ? state.marks : null,
     spot: state.hoverHighlight || state.highlight,
   });
@@ -173,12 +185,12 @@ function draw() {
 
 // ---- AI 教練面板 ----
 
-function setCoachOpen(open) {
+function setCoachOpen(open, remember = true) {
   $("coach").hidden = !open;
   $("app").classList.toggle("coach-open", open);
   $("coach-toggle").setAttribute("aria-expanded", String(open));
   if (open) setUnread(0);
-  storageSet(COACH_KEY, open ? "1" : "0");
+  if (remember) storageSet(COACH_KEY, open ? "1" : "0");
 }
 
 function setUnread(n) {
@@ -286,7 +298,7 @@ function updateButtons() {
   $("coach-toggle").hidden = roomPage;
   $("coach-toggle").disabled = roomPage || coachLocked();
   $("coach-toggle").title = coachLocked() ? "真人對戰中不能使用 AI 教練，對局結束後就可以復盤" : "";
-  if (roomPage && !$("coach").hidden) setCoachOpen(false);
+  if (roomPage && !$("coach").hidden) setCoachOpen(false, false); // 自動收起不算使用者的選擇，不記下來（2026-12-02）
   document.querySelectorAll("#game-actions button").forEach((b) => { b.disabled = state.busy || !humanTurn(); });
   // 「結束（不計勝負）」只在有存檔、還沒結束的對局顯示；玩家先下而還沒下第一步時沒有存檔，不必結束。
   // 真人對戰不能不計勝負（快輸的一方按了就能讓輸棋不算），要結束請認輸
@@ -373,12 +385,12 @@ function resetView(human, settings, actions, frames, pvp = false, players = {}, 
   returnTimer = null;
   Object.assign(state, {
     human, settings, actions, frames, over: false, reviewing: false, viewAt: 0, marks: null,
-    hover: null, highlight: null, hoverHighlight: null, hiddenNotes: false, pvp, players, watching, owner: false,
+    hover: null, chosen: null, highlight: null, hoverHighlight: null, hiddenNotes: false, pvp, players, watching, owner: false,
     startsAt: null, starting: false, spectators: [], aiSeats: [], hostSeat: null, ownerName: null, closed: false, locked: false, roomPassword: "", table: null, myToken: null,
   });
   stopCountdown(); // 聊天不清掉：房主改房間設定時仍是同一個房間；開新局時由 newGame 清掉
   $("invite").hidden = true;
-  if (pvp) setCoachOpen(false);
+  if (pvp) setCoachOpen(false, false); // 自動收起，不記下來
   setUnread(0);
   $("ai-log").replaceChildren();
   $("ai-log").classList.remove("clickable");
@@ -486,7 +498,22 @@ function showInvite(code) {
   $("invite").hidden = !code;
   if (!code) return;
   $("room-code").textContent = code;
-  $("invite-link").value = `${window.location.origin}/join/${code}/`;
+  const link = `${window.location.origin}/join/${code}/`;
+  if ($("invite-link").value === link) return; // 每次推送都會呼叫，連結沒變就不必重畫 QR 碼
+  $("invite-link").value = link;
+  $("share-invite").hidden = !navigator.share; // 分享選單只有 https（或 localhost）而且瀏覽器支援時才有
+  $("qr-invite").hidden = typeof qrcode !== "function"; // vendor/qrcode.js 沒載到就不提供
+  if (!$("invite-qr").hidden) drawInviteQr();
+}
+
+// 邀請連結的 QR 碼（2026-12-01）：白底黑點，深色模式也一樣，手機才掃得到
+function drawInviteQr() {
+  const qr = qrcode(0, "M"); // 0：依連結長度自動選大小；M：約 15% 容錯
+  qr.addData($("invite-link").value);
+  qr.make();
+  $("invite-qr-code").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true, title: "邀請連結的 QR 碼" });
+  $("qr-dialog-code").innerHTML = $("invite-qr-code").innerHTML; // 放大的那張開著時也跟著換
+  $("qr-dialog-room").textContent = $("room-code").textContent;
 }
 
 let socket = null;
@@ -1262,9 +1289,26 @@ function syncSettingsForm(seat, settings) {
 // 首頁的「建立對戰房間」（?room=new）：先開好房間，再打開設定讓房主調整
 async function createRoom() {
   $("opponent").value = "pvp";
+  const room = window.Prefs?.roomDefaults();
+  const equity = document.querySelector('.game-setting[data-name="equity_table"]');
+  if (room && equity) equity.value = room.equity_table; // 房間預設：撲克要不要禁用勝率表（2026-12-02）
   updateOpponentFields();
   await newGame();
-  if (state.gameId !== null) setPopover("settings-panel", true);
+  if (state.gameId === null) return;
+  if (room?.lock === "random") await setRoomLock(true); // 房間預設要上鎖：密碼欄空白，伺服器產生隨機密碼
+  setPopover("settings-panel", true);
+}
+
+// 設定視窗的各遊戲預設（prefs.js，2026-12-02）：只在開新局、建立房間時套用；接著下、復盤、觀戰、加入房間照那一盤的設定。
+// 「對手」不在預設裡：預設真人的話每次打開遊戲頁都會開一個房間
+function applyGameDefaults() {
+  const saved = window.Prefs?.gameDefaults(CONFIG.key);
+  if (!saved) return;
+  const pick = (el, value) => {
+    if (value !== undefined && value !== null && [...el.options].some((o) => o.value === String(value))) el.value = String(value);
+  };
+  pick($("human-seat"), saved.seat);
+  document.querySelectorAll(".game-setting").forEach((el) => pick(el, saved.settings?.[el.dataset.name]));
 }
 
 // 玩家先下時等第一步才建立存檔，避免重新整理頁面就多出空的對局
@@ -1291,6 +1335,9 @@ async function newGame() {
     const data = await api("games/", { seat: state.human, settings, ...agentOptions() });
     state.gameId = data.game.id;
     state.frames = [data.frame];
+    // 先畫出伺服器的開局（2026-12-01）：原本只有 AI 有行動時 applyAiMoves 才會重畫，撲克輪到玩家先行動時
+    // 畫面一直停在 emptyFrame 的「發牌中…」，狀態列卻已經寫「輪到你下」
+    draw();
     await applyAiMoves(data.ai_moves);
     statusAfterMove(data.game);
   } catch (err) {
@@ -1304,6 +1351,7 @@ async function newGame() {
 async function playAction(action) {
   state.busy = true;
   state.hover = null;
+  state.chosen = null;
   state.pending = action; // 伺服器回應前先畫出玩家這一手，不必等 Agent 想完才看到
   draw();
   updateButtons();
@@ -1367,19 +1415,67 @@ canvas.addEventListener("mouseleave", () => {
   }
 });
 
+// 先選再確認（2026-12-02，使用者：「行動裝置遊戲時會誤觸，應該要能夠先選要下哪裡，選好後就落子」）：
+// 點一下只標出這一手，再點同一個位置或按「確定」才送出。要不要這樣由設定視窗的「落子方式」決定（Prefs.confirmPlacement）。
+// 這一手是 board.js 湊出來的行動，合不合法仍由伺服器檢查；局面變了（對手下了、開新局、復盤）就作廢
+function chosenNow() {
+  if (!state.chosen || state.busy || state.chosenAt !== state.frames.length || !humanTurn()) return null;
+  return state.chosen;
+}
+// 一手對應到棋盤上的哪一點：五子棋、圍棋就是那一點；象棋、國際象棋是目的地（board.js 的 actionTarget）
+const chosenTarget = (action) => GameBoard.actionTarget?.(action) ?? action;
+
+function choose(action) {
+  state.chosen = action;
+  state.chosenAt = state.frames.length;
+  draw();
+  // 狀態列要短到手機上一行放得下：換成兩行會把棋盤往下推，第二下就點歪（2026-12-02 實測 H8 點成 H9）
+  setStatus(`已選 ${actionText(action)}，再點一下確定`);
+}
+
+function cancelChosen() {
+  if (!state.chosen) return;
+  state.chosen = null;
+  draw();
+  yourTurnStatus();
+}
+
+function confirmChosen() {
+  const action = chosenNow();
+  if (action) playAction(action);
+}
+
 canvas.addEventListener("click", (event) => {
   if (state.busy || !humanTurn()) return;
   const name = GameBoard.pointAt(canvas, event);
+  const chosen = chosenNow();
+  if (chosen && name && name === chosenTarget(chosen)) {
+    confirmChosen();
+    return;
+  }
+  let action = null;
   if (GameBoard.select) {
     // 要點兩下的遊戲（象棋：先選棋子再點目的地）：選好目的地時才回傳一步
-    const action = GameBoard.select(currentFrame(), name);
-    draw();
-    if (action) playAction(action);
-    else yourTurnStatus();  // 點了沒有合法步的棋子時，turnHint 會說明為什麼不能走
+    action = GameBoard.select(currentFrame(), name);
+    if (!action) {
+      state.chosen = null; // 重新選棋子，先前選好的那一步作廢
+      draw();
+      yourTurnStatus(); // 點了沒有合法步的棋子時，turnHint 會說明為什麼不能走
+      return;
+    }
   } else if (name && GameBoard.canPlay(currentFrame(), name)) {
-    playAction(name);
+    action = name;
+  } else {
+    return; // 點到不能下的地方：保留先前選的
   }
+  if (Prefs.confirmPlacement()) choose(action);
+  else playAction(action);
 });
+
+$("place-ok").addEventListener("click", confirmChosen);
+$("place-cancel").addEventListener("click", cancelChosen);
+// 設定視窗改成「點一下就下」時，已經選好的那一手不再等確認
+window.addEventListener("arena:place", () => { if (!Prefs.confirmPlacement()) cancelChosen(); });
 
 // ---- 說明 ----
 
@@ -1571,7 +1667,7 @@ async function startReview() {
   $("review-summary").textContent = "復盤分析中…";
   $("moments").replaceChildren();
   $("ai-log").classList.add("clickable");
-  setCoachOpen(true);
+  setCoachOpen(true, false); // 開始復盤自動打開，不記下來
   selectTab("moments");
   updateButtons();
   updateNav();
@@ -1954,6 +2050,24 @@ $("copy-invite").addEventListener("click", async () => {
     $("invite-link").select(); // 不能用剪貼簿時（例如非 https）選起來讓玩家自己複製
   }
 });
+$("share-invite").addEventListener("click", async () => {
+  // 房間密碼不放進分享內容：分享的對象可能不只朋友，上鎖的房間由房主另外給密碼
+  const code = $("room-code").textContent;
+  try {
+    await navigator.share({ title: CONFIG.name, text: `來和我玩${CONFIG.name}！房間編號 ${code}`, url: $("invite-link").value });
+  } catch (err) {
+    if (err.name !== "AbortError") setStatus("沒辦法打開分享選單，請改用「複製連結」。"); // AbortError：玩家自己關掉分享選單
+  }
+});
+$("qr-invite").addEventListener("click", () => {
+  const show = $("invite-qr").hidden;
+  $("invite-qr").hidden = !show;
+  $("qr-invite").setAttribute("aria-expanded", String(show));
+  $("qr-invite").textContent = show ? "收起 QR 碼" : "顯示 QR 碼";
+  if (show) drawInviteQr();
+});
+$("invite-qr-code").addEventListener("click", () => $("qr-dialog").showModal());
+$("qr-dialog").addEventListener("click", () => $("qr-dialog").close()); // 點 QR 碼本身也關，免得要找關閉鈕
 
 for (const { action, label, confirm } of GameBoard.extraActions || []) {
   const button = document.createElement("button");
@@ -2037,7 +2151,10 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-setCoachOpen(storageGet(COACH_KEY) === "1");
+// 沒選過時，寬螢幕（1440px 以上，和 style.css 同一個斷點）預設打開 AI 教練，畫面才不會兩邊空空的（2026-12-02）；
+// 這次不記下來，使用者自己按過才記
+const coachChoice = storageGet(COACH_KEY);
+setCoachOpen(coachChoice === null ? window.matchMedia("(min-width: 1440px)").matches : coachChoice === "1", false);
 loadModels();
 const opening = new URLSearchParams(window.location.search);
 const openId = Number(opening.get("resume") || opening.get("review") || opening.get("watch"));
@@ -2051,5 +2168,10 @@ if (openId) {
     if (opening.has("full") && state.watching) showNotice("座位已經坐滿，改成觀戰。開始前可以在聊天室和大家聊天。");
   });
 }
-else if (opening.get("room") === "new") createRoom();
-else newGame();
+else if (opening.get("room") === "new") {
+  applyGameDefaults();
+  createRoom();
+} else {
+  applyGameDefaults();
+  newGame();
+}

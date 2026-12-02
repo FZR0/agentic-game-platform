@@ -4,6 +4,7 @@ import importlib
 import io
 import json
 import platform
+import re
 import socket
 import tempfile
 import urllib.error
@@ -228,8 +229,9 @@ class OllamaRetryTests(SimpleTestCase):
         self.assertEqual(urlopen.call_count, 2)
 
 
-class NumCtxTests(SimpleTestCase):
-    # 共用伺服器不指定 num_ctx 時會用很大的預設值，把記憶體吃光後整台當掉；任何送出的請求都不能漏掉它。
+class OllamaRequestTests(SimpleTestCase):
+    # 送給 Ollama 的請求本文。原本規定每個請求都帶 num_ctx（研究用伺服器不帶時會用很大的預設值、整台當掉）；
+    # 2026-11-27 改用借來的 5080，使用者決定全部刪除：那台把上下文固定成 16384，送 num_ctx 會蓋過它並讓模型對所有人重新載入。
     FACTS = NarrationCheckTests.FACTS
 
     class _Reply:
@@ -266,38 +268,23 @@ class NumCtxTests(SimpleTestCase):
             run()
         return sent
 
-    @override_settings(OLLAMA_NUM_CTX=4096)
-    def test_narration_request_carries_num_ctx(self):
-        sent = self.sent_bodies(lambda: narrator._ask_ollama(self.FACTS, narrator.model_config(), GOMOKU.name))
-        self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0]["options"]["num_ctx"], 4096)
-
-    @override_settings(OLLAMA_NUM_CTX=4096)
-    def test_agent_request_carries_num_ctx(self):
-        sent = self.sent_bodies(lambda: agent._chat([], narrator.model_config(), []))
-        self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0]["options"]["num_ctx"], 4096)
-
-    @override_settings(OLLAMA_NUM_CTX=4096)
-    def test_request_agent_carries_num_ctx(self):
-        sent = self.sent_bodies(lambda: orchestrator._chat([], []))
-        self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0]["options"]["num_ctx"], 4096)
-
-    @override_settings(OLLAMA_NUM_CTX=4096)
-    def test_benchmark_unload_request_carries_num_ctx(self):
+    def test_no_request_sends_num_ctx(self):
+        # 說明、Agent、AI 助理、測速的卸載，四種請求都不能帶；取樣參數照送
         from .management.commands import benchmark_models
-        sent = self.sent_bodies(lambda: benchmark_models._unload("qwen3:8b"))
-        self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0]["options"]["num_ctx"], 4096)
+        for run in (lambda: narrator._ask_ollama(self.FACTS, narrator.model_config(), GOMOKU.name),
+                    lambda: agent._chat([], narrator.model_config(), []),
+                    lambda: orchestrator._chat([], []),
+                    lambda: benchmark_models._unload("qwen3:8b")):
+            sent = self.sent_bodies(run)
+            self.assertEqual(len(sent), 1)
+            self.assertNotIn("num_ctx", sent[0].get("options", {}))
+        self.assertFalse(hasattr(settings, "OLLAMA_NUM_CTX"))
 
-    @override_settings(OLLAMA_NUM_CTX=4096)
     def test_answers_to_questions_may_explain_the_reasons_at_length(self):
         # 2026-11-18 使用者：AI 教練回答問題「沒有詳細說明只是一昧著依照引擎」。提問的說明放寬到 3 到 5 句、
         # 要求講出因果，生成長度也跟著加大，否則說到一半被截斷；其他說明維持原本的長度
         ask = {"kind": "ask", "question": "為什麼 H9 不好？", "points": self.FACTS["points"]}
         sent = self.sent_bodies(lambda: narrator._ask_ollama(ask, narrator.model_config(), GOMOKU.name))
-        self.assertEqual(sent[0]["options"]["num_ctx"], 4096)
         self.assertEqual(sent[0]["options"]["num_predict"], narrator.ASK_NUM_PREDICT)
         self.assertIn("3 到 5 句", sent[0]["messages"][0]["content"])
         self.assertIn("後續變化", sent[0]["messages"][1]["content"])
@@ -305,20 +292,21 @@ class NumCtxTests(SimpleTestCase):
         self.assertEqual(sent[0]["options"]["num_predict"], narrator.NUM_PREDICT[False])
         self.assertIn("1 到 3 句", sent[0]["messages"][0]["content"])
 
-    def test_default_is_8192(self):
-        self.assertEqual(settings.OLLAMA_NUM_CTX, 8192)  # 沒設環境變數 OLLAMA_NUM_CTX 時
-
-    @override_settings(OLLAMA_NUM_CTX=None, OLLAMA_KEEP_ALIVE=None)
-    def test_servers_with_a_fixed_setup_get_neither_num_ctx_nor_keep_alive(self):
-        # 借用的 5080（2026-11-27）把上下文固定成 16384：送 num_ctx 會蓋過它並讓模型對所有人重新載入，
-        # keep_alive 也要用伺服器的預設值。三種請求都不能帶，取樣參數照送
+    @override_settings(OLLAMA_KEEP_ALIVE=None)
+    def test_servers_that_keep_their_own_keep_alive_get_none(self):
+        # 借用的 5080（2026-11-27）規定不設 keep_alive、用伺服器的預設值。三種請求都不能帶，取樣參數照送
         for run in (lambda: narrator._ask_ollama(self.FACTS, narrator.model_config(), GOMOKU.name),
                     lambda: agent._chat([], narrator.model_config(), []),
                     lambda: orchestrator._chat([], [])):
             body = self.sent_bodies(run)[0]
-            self.assertNotIn("num_ctx", body["options"])
             self.assertNotIn("keep_alive", body)
             self.assertIn("temperature", body["options"])
+
+    @override_settings(OLLAMA_KEEP_ALIVE="30m")
+    def test_other_servers_still_get_keep_alive(self):
+        # 研究用伺服器與本機 AI 模式（2m，盡快釋放顯示卡記憶體）照舊送
+        body = self.sent_bodies(lambda: agent._chat([], narrator.model_config(), []))[0]
+        self.assertEqual(body["keep_alive"], "30m")
 
     @override_settings(OLLAMA_KEEP_ALIVE=None)
     def test_benchmark_never_unloads_the_shared_model_on_such_servers(self):
@@ -334,10 +322,10 @@ class ServerSettingsTests(SimpleTestCase):
         from config import local
         with tempfile.TemporaryDirectory() as tmp:
             private = Path(tmp) / "private.json"
-            private.write_text(json.dumps({"OLLAMA_SERVER_SETTINGS": {"192.0.2.20": {"num_ctx": None}}}),
+            private.write_text(json.dumps({"OLLAMA_SERVER_SETTINGS": {"192.0.2.20": {"keep_alive": None}}}),
                                encoding="utf-8")
             with patch.object(local, "PRIVATE_FILE", private), patch.object(local, "LOCAL_FILE", Path(tmp) / "x"):
-                self.assertEqual(local.server_settings("http://192.0.2.20:11434"), {"num_ctx": None})
+                self.assertEqual(local.server_settings("http://192.0.2.20:11434"), {"keep_alive": None})
                 self.assertEqual(local.server_settings("http://192.0.2.10:11434"), {})
                 self.assertEqual(local.server_settings("http://127.0.0.1:11434"), {})
 
@@ -365,7 +353,7 @@ class TunnelProtocolTests(SimpleTestCase):
         class Group:
             def start(self, cmd, **_):
                 started.append(cmd)
-                return SimpleNamespace(stderr=iter(["|  https://abc-def.trycloudflare.com  |\n"]))
+                return SimpleNamespace(stdout=iter(["|  https://abc-def.trycloudflare.com  |\n"]))
 
         with patch.object(start_tunnel, "wait_until", return_value=True), \
                 patch("builtins.input", side_effect=EOFError), patch("sys.stdout", new_callable=StringIO):
@@ -379,6 +367,65 @@ class TunnelProtocolTests(SimpleTestCase):
 
     def test_local_ai_launcher_keeps_the_default_protocol(self):
         self.assertNotIn("--protocol", self.tunnel_command())
+
+
+class TunnelRetryTests(SimpleTestCase):
+    """2026-12-02 連著 VPN 開 VPN 版：cloudflared 一啟動就自己結束（申請臨時通道失敗），啟動器卻把它的輸出全丟掉、
+    乾等 60 秒才說「沒有拿到通道網址」，看不出原因；同一台電腦隨後重開就正常。所以提早結束要立刻顯示 cloudflared
+    最後的訊息並自動重試，而不是讓使用者對著一句猜不出原因的話。不真的開通道。"""
+
+    def run_with(self, attempts):
+        from tools import start_tunnel
+        started = []
+
+        class Group:
+            def start(self, cmd, **_):
+                if "tunnel" not in cmd:  # 網站本身
+                    return SimpleNamespace()
+                lines = attempts[len(started)]
+                started.append(cmd)
+                return SimpleNamespace(stdout=iter(lines), kill=lambda: None)
+
+        out = StringIO()
+        self.waits = []
+        with patch.object(start_tunnel, "wait_until", return_value=True), \
+                patch.object(start_tunnel.time, "sleep", side_effect=self.waits.append), \
+                patch("builtins.input", side_effect=EOFError), patch("sys.stdout", out):
+            code = start_tunnel.run(Group(), 8010, open_browser=False)
+        return code, started, out.getvalue()
+
+    def test_early_exit_shows_the_reason_and_retries(self):
+        failed = ["INF Requesting new quick Tunnel on trycloudflare.com...\n",
+                  "ERR failed to request quick Tunnel: 429 Too Many Requests\n"]
+        code, tunnels, out = self.run_with([failed, ["|  https://abc-def.trycloudflare.com  |\n"]])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(tunnels), 2)
+        self.assertIn("429 Too Many Requests", out)
+        self.assertIn("https://abc-def.trycloudflare.com", out)
+
+    def test_rate_limit_waits_longer_before_retrying(self):
+        # 2026-12-02 實際遇到：Cloudflare 回 429（申請太頻繁），隔 5 秒重試三次都被擋。429 時要等久一點、說明原因，
+        # 其他失敗照舊很快重試
+        from tools import start_tunnel
+        limited = ["quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed\n"]
+        code, tunnels, out = self.run_with([limited] * start_tunnel.TUNNEL_TRIES)
+        self.assertEqual(len(tunnels), start_tunnel.TUNNEL_TRIES)
+        self.assertEqual(self.waits, [start_tunnel.RATE_LIMIT_WAIT, start_tunnel.RATE_LIMIT_WAIT * 2])
+        self.assertGreater(start_tunnel.RATE_LIMIT_WAIT, start_tunnel.RETRY_WAIT)
+        self.assertIn("申請太頻繁", out)
+        self.assertIn("過幾分鐘再開一次", out)
+        # 時間戳裡湊巧有 4、2、9 不算 429
+        self.run_with([["2026-12-02T11:14:29Z ERR failed\n"], ["|  https://abc-def.trycloudflare.com  |\n"]])
+        self.assertEqual(self.waits, [start_tunnel.RETRY_WAIT])
+
+    def test_gives_up_after_the_last_try_and_keeps_the_site(self):
+        from tools import start_tunnel
+        failed = ["ERR failed to request quick Tunnel: 500\n"]
+        code, tunnels, out = self.run_with([failed] * start_tunnel.TUNNEL_TRIES)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(tunnels), start_tunnel.TUNNEL_TRIES)
+        self.assertIn("failed to request quick Tunnel: 500", out)
+        self.assertIn("http://localhost:8010/", out)
 
 
 class EngineSetupTests(SimpleTestCase):
@@ -668,6 +715,84 @@ class ModelRunTests(TestCase):
         rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
         self.assertEqual(rows[0][:3], ["用途", "遊戲", "模型"])
         self.assertEqual(rows[1][:3], ["Agent 下棋", "五子棋", "qwen3:8b"])
+
+
+@override_settings(OLLAMA_URL="http://127.0.0.1:9", OLLAMA_TIMEOUT=2)
+class AblationTests(TestCase):
+    """查證的對照實驗（manage.py verify_ablation，2026-11-27）：比較同一個模型有沒有查證工具時下的棋。"""
+    FOUR = ["H8", "A1", "I8", "A2", "J8", "A3", "K8", "A4"]  # 黑 H8–K8 四連，輪到黑：G8 或 L8 就贏
+
+    def offered(self, tools, *replies):
+        """用假模型跑一手，回傳每次呼叫時提供給模型的工具名稱，以及 run_tool 有沒有被執行。"""
+        seen = []
+        chat = fake_chat(*replies)
+
+        def record(messages, config, offered):
+            seen.append({t["function"]["name"] for t in offered})
+            return chat(messages, config, offered)
+        with patch("arena.agent._chat", side_effect=record), \
+                patch.object(GOMOKU, "run_tool", wraps=GOMOKU.run_tool) as run_tool:
+            state = GOMOKU.replay({}, ["H8", "A15", "I8"])
+            agent.agent_move(GOMOKU, state, ["H8", "A15", "I8"], "qwen3:8b", 3, tools)
+        return seen, run_tool.call_count
+
+    def test_the_no_tool_group_never_gets_engine_facts(self):
+        # 不查證組只要拿到一次引擎的事實，對照就不成立；模型照系統提示的建議流程硬叫 find_threats 也不能執行
+        seen, ran = self.offered([], [("find_threats", {})], [("play_move", {"coord": "J8", "reason": "擋住"})])
+        self.assertEqual(seen, [{"play_move"}, {"play_move"}])
+        self.assertEqual(ran, 0)
+
+    def test_the_candidates_group_gets_only_candidates(self):
+        seen, ran = self.offered(["list_candidates"], [("find_threats", {})], [("list_candidates", {})],
+                                 [("play_move", {"coord": "J8", "reason": "擋住"})])
+        self.assertEqual(seen[0], {"list_candidates", "play_move"})
+        self.assertEqual(ran, 1)  # find_threats 沒提供，不執行；list_candidates 有執行
+
+    def test_the_site_still_offers_every_tool(self):
+        # 網站下棋（operations）不傳 tools，必須和加這個參數之前一樣拿到全部工具
+        seen, _ = self.offered(None, [("find_threats", {})], [("play_move", {"coord": "J8", "reason": "擋住"})])
+        self.assertEqual(seen[0], {t["function"]["name"] for t in GOMOKU.tools})
+
+    def test_moves_are_scored_with_the_review_standard(self):
+        # 實驗的評分要和玩家看到的復盤一致，否則「查證讓 AI 少犯錯」說的不是復盤裡的錯
+        from .management.commands.verify_ablation import SCORERS
+        score = SCORERS["gomoku"][0]
+        state = GOMOKU.replay({}, self.FOUR)
+        level, kind = score(GOMOKU, state, "B5")
+        review = GOMOKU.review({}, self.FOUR + ["B5"], 1)[-1]
+        self.assertEqual((level, kind), (review["level"], review["type"]))
+        self.assertEqual(level, "key")
+        self.assertEqual(score(GOMOKU, state, GOMOKU.engine_move(state)["action"]), ("ok", ""))
+
+    def test_positions_are_the_ones_the_model_had_to_decide(self):
+        # 第一手（程式直接下天元）和輪到玩家的局面都不是模型的決定，算進去會稀釋差異；同一個局面只算一次
+        from .management.commands.verify_ablation import candidate_positions
+        for mode in ("ai", "ai", "pvp"):
+            Game.objects.create(game_type="gomoku", human_seat=2, mode=mode, actions=["H8", "H9", "I8"])
+        self.assertEqual([p["actions"] for p in candidate_positions(GOMOKU, "gomoku")], [["H8", "H9"]])
+
+    def run_experiment(self, chat):
+        Game.objects.create(game_type="gomoku", human_seat=2, actions=self.FOUR + ["B5"])
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("arena.management.commands.verify_ablation.OUT_DIR", Path(tmp)), \
+                patch("arena.agent._chat", side_effect=chat):
+            call_command("verify_ablation", "--positions", "2", "--rounds", "1", stdout=StringIO(), stderr=StringIO())
+            return json.loads(next(Path(tmp).glob("*摘要.json")).read_text(encoding="utf-8"))
+
+    def test_engine_takeovers_are_not_credited_to_the_model(self):
+        # 模型一直下在有子的點、最後由引擎代下：那一步是引擎的，算成「沒問題」會讓不查證組看起來和查證組一樣好
+        summary = self.run_experiment(lambda *a: {"content": "", "tool_calls": [
+            {"function": {"name": "play_move", "arguments": {"coord": "H8"}}}]})
+        for cond in ("full", "none", "candidates"):
+            self.assertEqual(summary["positions"]["conditions"][cond]["全部"]["fallback"], 1.0)
+        self.assertEqual({r.kind for r in ModelRun.objects.all()},
+                         {"ablation_full", "ablation_none", "ablation_candidates"})
+
+    def test_an_unreachable_server_stops_instead_of_counting_as_failures(self):
+        # 伺服器卡住時每個條件都會失敗，算進結果會把三組拉成一樣
+        summary = self.run_experiment(lambda *a: (_ for _ in ()).throw(OSError("timed out")))
+        self.assertIn("stopped", summary["positions"])
+        self.assertNotIn("conditions", summary["positions"])
 
 
 def obedient(seen=None, values=None):
@@ -1123,6 +1248,112 @@ class RulesPanelTests(TestCase):
                 self.assertIn(f"<h3>{section['title']}</h3>", html, key)
 
 
+class InviteShareTests(TestCase):
+    """房間的分享與 QR 碼（使用者要求，2026-12-01）。"""
+    client_class = AdminClient
+
+    def test_invite_qr_code_is_drawn_from_a_library_the_site_serves_itself(self):
+        # 邀請連結取自網址列（每次開通道網址都不同），所以 QR 碼只能在瀏覽器裡畫；
+        # 函式庫要由網站自己提供，不能靠外部 CDN，檔案不見或忘了載入時「顯示 QR 碼」就默默消失
+        from django.contrib.staticfiles import finders
+        self.assertTrue(finders.find("arena/vendor/qrcode.js"))
+        html = self.client.get("/gomoku/").content.decode()
+        self.assertIn('src="/static/arena/vendor/qrcode.js"', html)
+        self.assertLess(html.index("arena/vendor/qrcode.js"), html.index("arena/app.js"))  # app.js 要用到它
+        for element in ('id="share-invite"', 'id="qr-invite"', 'id="invite-qr-code"', 'id="qr-dialog"'):  # 最後一個：點一下放大
+            self.assertIn(element, html)
+
+
+class SettingsDialogTests(TestCase):
+    """頭像選單的設定（使用者要求，2026-12-02）：每一頁都能打開；每個遊戲的每個設定欄位都要在目錄裡，
+    新增遊戲或欄位時忘了也會被抓到；深淺色要在樣式表之前套上，重新整理才不會閃一下錯的顏色。"""
+    client_class = AdminClient
+
+    def test_every_page_offers_the_dialog_with_every_game_setting(self):
+        for url in ("/", "/gomoku/"):
+            page = self.client.get(url).content.decode()
+            self.assertIn('id="settings-dialog"', page, url)
+            catalog = json.loads(page.split('id="game-catalog" type="application/json">')[1].split("</script>")[0])
+            for key, module in games.GAMES.items():
+                entry = next(g for g in catalog if g["key"] == key)
+                self.assertEqual({f["name"] for f in entry["fields"]}, {f["name"] for f in module.settings_fields}, (url, key))
+
+    def test_theme_is_applied_before_the_stylesheet(self):
+        for url in ("/", "/gomoku/"):
+            head = self.client.get(url).content.decode().split("</head>")[0]
+            self.assertLess(head.index("arena.theme"), head.index("style.css"), url)
+
+    def test_the_play_page_has_the_account_menu_too(self):
+        # 對局頁的頂端列原本沒有頭像選單，和其他頁不一致，也就打不開設定
+        self.assertIn('class="account-menu"', self.client.get("/gomoku/").content.decode())
+
+    def test_text_size_is_a_setting_applied_before_the_stylesheet(self):
+        # 2026-12-02 使用者：「介面太小，設定可設文字大小 大中小」。三個選項都要在設定視窗裡；
+        # 和深淺色一樣在樣式表之前套上，否則每次打開頁面字會先小後大跳一下
+        for url in ("/", "/gomoku/"):
+            page = self.client.get(url).content.decode()
+            for size in ("small", "medium", "large"):
+                self.assertIn(f'name="text-size" value="{size}"', page, url)
+            head = page.split("</head>")[0]
+            self.assertLess(head.index("arena.textSize"), head.index("style.css"), url)
+        css = (Path(settings.BASE_DIR) / "arena/static/arena/style.css").read_text(encoding="utf-8")
+        for size in ("small", "large"):
+            self.assertIn(f':root[data-text-size="{size}"]', css)
+
+    def test_placement_can_require_a_confirming_tap(self):
+        # 2026-12-02 使用者：「行動裝置遊戲時會誤觸，應該要能夠先選要下哪裡，選好後就落子」。
+        # 設定視窗能選落子方式，對局頁在棋盤正下方有「確定／取消」（手機不用捲就按得到）
+        page = self.client.get("/gomoku/").content.decode()
+        for mode in ("auto", "confirm", "direct"):
+            self.assertIn(f'name="place" value="{mode}"', page)
+        board = page.split('id="board"')[1]
+        self.assertLess(board.index('id="place-confirm"'), board.index('id="game-actions"'))
+        self.assertIn('id="place-ok"', board)
+        self.assertIn('id="place-cancel"', board)
+
+    def test_two_click_games_name_the_square_that_confirms_a_move(self):
+        # 象棋、國際象棋一步是「起點＋目的地」：先選再確認時，再點一次目的地才算確定，所以 board.js 要說出目的地；
+        # 少了它，app.js 會拿整步（h2e2）去比點到的格子，永遠對不上，只剩按鈕能確定
+        for app in ("xiangqi", "chessgame"):
+            js = (Path(settings.BASE_DIR) / app / "static" / app / "board.js").read_text(encoding="utf-8")
+            self.assertIn("actionTarget:", js, app)
+
+
+class IconButtonTests(TestCase):
+    """圖示按鈕（2026-12-01）：原本用 ☰ ✕ ⏮ ◀ ▶ ⏭ ↑ ✦ 這些字元當圖示，各字型大小、粗細不一，⏮⏭ 在部分 Windows 字型會變成彩色 emoji，
+    改成 SVG。只有圖示的按鈕一定要有讀得出來的名稱，鍵盤和螢幕閱讀器的使用者才知道它做什麼。"""
+    client_class = AdminClient
+
+    def page(self):
+        return self.client.get("/gomoku/").content.decode()
+
+    def test_every_icon_only_button_has_a_name(self):
+        buttons = re.findall(r"<button\b(?:(?!</button>).)*?<svg class=\"icon\"(?:(?!</button>).)*</button>", self.page(), re.S)
+        self.assertGreaterEqual(len(buttons), 7)  # AI 教練、收起教練、聊天室、復盤四個、送出
+        for button in buttons:
+            if not re.sub(r"<[^>]+>", "", button).strip():
+                self.assertIn("aria-label=", button.split(">")[0], button)
+
+    def test_no_character_glyphs_left_as_icons(self):
+        page = self.page()
+        for glyph in "☰✕⏮⏭↑✦":
+            self.assertFalse(glyph in page, glyph)  # 不用 assertNotIn：失敗時會印出整頁
+
+
+class RoomPanelLayoutTests(TestCase):
+    """房間的邀請、玩家、成員、開始按鈕要在棋盤旁邊的房間面板裡（2026-12-01）：
+    原本疊在棋盤欄上方，1280×800 時棋盤整個被推出畫面，要往下捲才看得到。"""
+    client_class = AdminClient
+
+    def test_room_controls_live_in_the_side_panel_not_above_the_board(self):
+        page = self.client.get("/gomoku/").content.decode()
+        panel = page.split('id="room-panel"')[1].split("</aside>")[0]
+        board_area = page.split('class="board-area"')[1].split("</main>")[0]
+        for block in ('id="invite"', 'id="room-players"', 'id="room-members"', 'id="room-start"'):
+            self.assertIn(block, panel)
+            self.assertNotIn(block, board_area)
+
+
 class HomePageTests(TestCase):
     client_class = AdminClient
 
@@ -1149,6 +1380,21 @@ class HomePageTests(TestCase):
         self.assertIn(f'/gomoku/?resume={played.id}"', html)
         self.assertNotIn(f'?resume={untouched.id}"', html)
         self.assertNotIn(f'?review={untouched.id}"', html)
+
+    def test_solo_and_multiplayer_are_told_apart_at_the_top(self):
+        # 2026-12-02 使用者：「首頁給出的信息不明確，要讓玩家看到頁面後就知道：要跟玩家玩要開房間，跟 AI 可以單人玩，
+        # 最好直接區分單人和多人」。開房間的按鈕只能在「多人」那一塊，遊戲卡片的按鈕寫明是跟 AI 下
+        html = self.client.get("/").content.decode()
+        solo = html.split('id="mode-solo"')[1].split('class="mode-card"')[0]
+        multi = html.split('id="mode-multi"')[1].split("</section>")[0]
+        self.assertIn("AI", solo)
+        self.assertNotIn("?room=new", solo)
+        self.assertIn("?room=new", multi)
+        self.assertIn("房間列表", multi)
+        self.assertLess(html.index('id="mode-multi"'), html.index('id="solo-games"'))
+        games_part = html.split('id="solo-games"')[1]
+        self.assertIn("跟 AI 下", games_part)
+        self.assertNotIn("?room=new", games_part)
 
     def test_record_counts_only_finished_games(self):
         # 勝率是「下完的對局裡贏了幾盤」；沒下完的不算輸，否則中途離開的對局會把勝率拉低
@@ -2164,6 +2410,49 @@ class GuestTests(TestCase):
         self.assertTrue(guest.username.startswith("遊客-"))
         self.assertFalse(guest.has_usable_password())  # 沒有密碼：別人不能用這個名稱登入
         self.assertEqual(LoginRecord.objects.get(user=guest).ip, "203.0.113.40")
+
+    def test_anonymous_login_page_has_no_site_links(self):
+        # 沒登入時「首頁、對局紀錄…」點了只會回到登入頁，不要顯示（2026-12-02）
+        page = Client().get("/accounts/login/").content.decode()
+        self.assertNotIn('class="site-nav"', page)
+
+    def test_a_guest_name_already_used_by_a_guest_returns_to_that_guest(self):
+        # 使用者決定（2026-12-02，做法 B）：同名的遊客就是同一個人，回到原本的帳號和紀錄；風險由遊客自己承擔
+        _, _, guest = self.enter_as_guest(data={"name": "阿遊"})
+        game = Game.objects.create(game_type="gomoku", human_seat=1, owner=guest, actions=["H8"])
+        _, response, same = self.enter_as_guest(data={"name": "阿遊（遊客）"})  # 照別人看到的樣子輸入也認得
+        self.assertEqual(same.pk, guest.pk)
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertTrue(Game.visible_to(same).filter(pk=game.pk).exists())
+
+    def test_a_member_name_cannot_be_entered_from_the_guest_form(self):
+        # 有密碼的帳號（含升級過的遊客）不能用名稱進入
+        member = User.objects.create_user("member", password="a-Long-pass-77")
+        member.profile.name = "正式"
+        member.profile.save()
+        client = Client()
+        response = client.post("/accounts/guest/", {"name": "正式"}, REMOTE_ADDR="203.0.113.41")
+        self.assertNotIn("_auth_user_id", client.session)
+        self.assertContains(response, "已經有人用了")
+
+    def account_menu(self, client):
+        page = client.get("/").content.decode()
+        return page.split('class="account-menu"')[1].split("</details>")[0]
+
+    def test_account_actions_sit_in_the_account_menu(self):
+        # 手機上頂端列擠成兩排（2026-12-01）：帳號的動作收進選單；遊客登出前仍要先確認，否則一按就回不到這個身分
+        client, _, _ = self.enter_as_guest()
+        menu = self.account_menu(client)
+        self.assertIn('href="/accounts/upgrade/"', menu)
+        self.assertIn("遊客沒有密碼", menu)
+        self.assertIn('<span class="account-name">小遊（遊客）</span>', menu)
+
+    def test_members_get_no_upgrade_link(self):
+        client = Client()
+        client.force_login(User.objects.create_user("member", password="x"))
+        menu = self.account_menu(client)
+        self.assertNotIn('href="/accounts/upgrade/"', menu)
+        self.assertIn('action="/accounts/logout/"', menu)
 
     def test_an_invite_link_still_leads_to_the_join_page(self):
         _, response, _ = self.enter_as_guest(data={"next": "/join/ABCDEF/"})

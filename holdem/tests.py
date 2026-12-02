@@ -37,6 +37,26 @@ def fake_chat(*replies):
 
 
 class CardTests(SimpleTestCase):
+    # 還沒表態的對手不一定留下來（2026-12-01）：equity_vs 的 stay 是每位對手留下來的機率
+
+    def test_equity_with_everyone_staying_is_unchanged(self):
+        # stay 全部 1.0 要和原本完全一樣，否則所有舊的分析數字都會變
+        hole, r = ["As", "Ad"], cards.limit_range({"As", "Ad"}, 0.5)
+        a = cards.equity_vs(hole, [], [r, r], 300, random.Random(5))
+        b = cards.equity_vs(hole, [], [r, r], 300, random.Random(5), stay=[1.0, 1.0])
+        self.assertEqual(a, b)
+
+    def test_an_opponent_who_never_stays_does_not_lower_equity(self):
+        # 一定會棄牌的對手不能把勝率拉低
+        hole, r = ["7c", "2d"], cards.limit_range({"7c", "2d"}, 0.5)
+        alone = cards.equity_vs(hole, [], [r], 400, random.Random(9))
+        with_ghost = cards.equity_vs(hole, [], [r, r], 400, random.Random(9), stay=[1.0, 0.0])
+        self.assertAlmostEqual(alone, with_ghost, delta=0.05)
+
+    def test_nobody_staying_means_you_win(self):
+        r = cards.limit_range({"7c", "2d"}, 0.5)
+        self.assertEqual(cards.equity_vs(["7c", "2d"], [], [r, r], 50, random.Random(1), stay=[0.0, 0.0]), 1.0)
+
     def test_hand_categories_rank_in_order(self):
         hands = [
             "As Kd 9c 7h 4s 3d 2c",  # 高牌
@@ -162,18 +182,18 @@ class RuleTests(SimpleTestCase):
         self.assertIn("沒人跟注的 50 退回給玩家（1 號位）", t.hand_result)
         self.assertNotIn("玩家（1 號位）以", t.hand_result)
 
-    def test_two_to_ten_players_and_a_full_table_plays_out(self):
-        # 使用者要求 2 到 10 人（含玩家）；10 人桌要發得出 20 張不重複的底牌，打到攤牌籌碼不能多也不能少
-        for bad in (1, 11):
-            with self.assertRaisesRegex(ValueError, "2 到 10 人"):
+    def test_two_to_sixteen_players_and_a_full_table_plays_out(self):
+        # 使用者要求 2 到 16 人（含玩家，2026-12-01 從 10 人放寬）；16 人桌要發得出 32 張不重複的底牌，打到攤牌籌碼不能多也不能少
+        for bad in (1, 17):
+            with self.assertRaisesRegex(ValueError, "2 到 16 人"):
                 MODULE.clean_settings({"players": bad})
-        t = MODULE.new_state(settings_for(10, seed=3))
+        t = MODULE.new_state(settings_for(16, seed=3))
         dealt = [c for hole in t.hole.values() for c in hole]
-        self.assertEqual((len(set(dealt)), len(t.roles)), (20, 10))
+        self.assertEqual((len(set(dealt)), len(t.roles)), (32, 16))
         while not t.hand_over:
             t = MODULE.apply(t, "check" if t.legal()["check"] else "call")
-        self.assertEqual(len(set(dealt + t.board)), 25)
-        self.assertEqual(sum(t.stacks.values()), 10 * 1000)
+        self.assertEqual(len(set(dealt + t.board)), 37)
+        self.assertEqual(sum(t.stacks.values()), 16 * 1000)
 
     def test_leaving_between_hands_takes_the_current_chips(self):
         # 使用者要求可以離場：帶走目前的籌碼、牌局結束，之後不能再有任何行動
@@ -202,6 +222,156 @@ class RuleTests(SimpleTestCase):
         t = MODULE.new_state(settings_for(3))
         t.hand_over, t.stacks = True, {1: 0, 2: 1700, 3: 1300}
         self.assertEqual(MODULE.outcome(t), (2, False))
+
+
+class TableSizeTests(SimpleTestCase):
+    """依人數的入池經驗值（2026-12-01）：人越少該玩越多牌。引擎範圍、機器人、整體評論共用這一份。"""
+
+    def test_vpip_is_the_midpoint_and_falls_as_the_table_grows(self):
+        from .module import table_factor, vpip
+        self.assertAlmostEqual(vpip(2), 0.65)
+        self.assertAlmostEqual(vpip(6), 0.26)
+        self.assertAlmostEqual(vpip(16), 0.14)
+        self.assertAlmostEqual(vpip(8), (0.26 + 0.20) / 2)  # 中間的人數線性內插
+        rates = [vpip(n) for n in range(2, 17)]
+        self.assertEqual(rates, sorted(rates, reverse=True))
+        self.assertAlmostEqual(table_factor(6), 1.0)
+
+    def test_overall_comment_works_above_ten_players(self):
+        # 原本的查表只到 10 人，11 人以上會找不到而出錯
+        players, low, high, verdict = MODULE._vpip_verdict({"players": 12}, 0.5)
+        self.assertEqual((players, low, high, verdict), (12, 0.10, 0.18, "loose"))
+
+
+def first_in_rate(players, decide, hands=40):
+    """每手牌第一個行動的人主動入池（不是棄牌或過牌）的比例。"""
+    entered = 0
+    for seed in range(hands):
+        t = MODULE.new_state(settings_for(players, seed=seed))
+        entered += decide(t, t.to_act) not in ("fold", "check")
+    return entered / hands
+
+
+class TableSizeStrategyTests(SimpleTestCase):
+    """AI 要適應 2–16 人（使用者要求，2026-12-01）：改前引擎在 4–16 人都只玩約 13%、兩人對打每手都跟，
+    機器人完全不看人數。人越少該玩越多牌，人越多越少。"""
+    SIZES = (2, 4, 6, 10, 16)
+
+    def check(self, rates):
+        from .module import VPIP_RANGES
+        self.assertGreater(rates[2], rates[4], rates)
+        self.assertGreater(rates[4], rates[6], rates)
+        self.assertGreaterEqual(rates[6] + 0.05, rates[10], rates)
+        self.assertGreaterEqual(rates[10] + 0.05, rates[16], rates)
+        for n in self.SIZES:
+            low, high = next((lo, hi) for m, lo, hi in VPIP_RANGES if n <= m)
+            self.assertTrue(0.5 * low <= rates[n] <= 1.5 * high, (n, rates))
+
+    def test_engine_plays_more_hands_at_short_tables(self):
+        # 量法是整桌平均（每個位置第一次決定時有沒有入池），和經驗範圍、整體評論檢查玩家的方式一樣。
+        # 設計文件原本寫「只量每手第一個行動的人」，那是最早行動、最該緊的位置，16 人桌 40 手常常一次都不會入池（2026-12-01 改）
+        hands = {2: 80, 4: 30, 6: 20, 10: 12, 16: 10}
+        rates = {}
+        for n in self.SIZES:
+            entered = decided = 0
+            for seed in range(hands[n]):
+                t, seen = MODULE.new_state(settings_for(n, seed=500 + seed)), set()
+                while t.street == 0 and not t.hand_over:
+                    seat, action = t.to_act, MODULE.engine_move(t)["action"]
+                    if seat not in seen:
+                        seen.add(seat)
+                        decided += 1
+                        entered += action not in ("fold", "check")
+                    t = MODULE.apply(t, action)
+            rates[n] = entered / decided
+        self.check(rates)
+
+    def test_style_bots_adjust_to_the_table_size(self):
+        def tag(t, seat):
+            t.roles[seat] = "tag"
+            return MODULE._bot(t, seat)["action"]
+        self.check({n: first_in_rate(n, tag) for n in self.SIZES})
+
+    def test_the_new_assumption_is_listed_as_conditional(self):
+        t = MODULE.new_state(settings_for(16, seed=2))
+        points = MODULE._assumption_points(t, t.to_act, MODULE.analysis(t, t.to_act))
+        text = " ".join(p for kind, p in points if kind == CONDITIONAL)
+        self.assertIn("16 人桌", text)
+        self.assertIn("留下來", text)
+
+    def test_analysis_is_not_shared_between_table_sizes(self):
+        # 分析的快取原本只用種子、行動和座位當索引：同一個種子的 2 人桌和 4 人桌會拿到彼此的結果，
+        # 引擎甚至回傳不能過牌時的「過牌」（2026-12-01 量入池率時發現）
+        seed = next(s for s in range(200) if MODULE.new_state(settings_for(2, seed=s)).to_act
+                    == MODULE.new_state(settings_for(4, seed=s)).to_act)
+        two, four = MODULE.new_state(settings_for(2, seed=seed)), MODULE.new_state(settings_for(4, seed=seed))
+        MODULE._cache.clear()
+        fresh = MODULE.analysis(four, four.to_act)["ev"]
+        MODULE._cache.clear()
+        MODULE.analysis(two, two.to_act)
+        self.assertEqual(MODULE.analysis(four, four.to_act)["ev"], fresh)
+
+    def test_table_size_counts_only_players_dealt_in(self):
+        # 開放牌桌有空位、有人輸光時，人數是這手牌實際發到牌的人
+        t = MODULE.new_state(settings_for(6, seed=4))
+        t.hole = {s: c for s, c in list(t.hole.items())[:3]}
+        self.assertEqual(MODULE._hand_size(t), 3)
+
+
+class HeadsUpOpenTests(SimpleTestCase):
+    """單挑小盲多半直接加注（使用者選的做法 A，2026-12-01）：單挑時小盲就是按鈕、翻牌後最後說話，一般打法多半加注開池；
+    改前引擎只在勝率高於平分時才考慮加注，小盲 74% 只補到大盲（跛入）。例外只在這個情境，其他地方仍然不詐唬。"""
+
+    def first_actions(self, players, hands=40):
+        result = []
+        for seed in range(hands):
+            t = MODULE.new_state(settings_for(players, seed=500 + seed))
+            result.append((t, MODULE.engine_move(t)["action"]))
+        return result
+
+    def test_small_blind_raises_most_hands_heads_up(self):
+        firsts = self.first_actions(2)
+        raised = sum(a.split()[0] in ("raise", "allin") for _, a in firsts) / len(firsts)
+        self.assertGreaterEqual(raised, 0.6)  # 改前 26%（200 手）
+        # 前 75% 以外的牌不硬加注：還是交給原本的期望值（跛入），不是每手都加
+        self.assertLess(raised, 0.95)
+
+    def test_the_exception_is_only_for_the_unopened_heads_up_small_blind(self):
+        # 三人以上、或單挑大盲面對跛入時，勝率沒高於平分仍然不考慮加注（不詐唬）
+        cases = [t for t, _ in self.first_actions(3, hands=30)]
+        for seed in range(30):
+            t = MODULE.new_state(settings_for(2, seed=500 + seed))
+            cases.append(MODULE.apply(t, "call"))  # 小盲跛入，輪到大盲
+        checked = 0
+        for t in cases:
+            a = MODULE.analysis(t, t.to_act)
+            if a["equity"] < a["fair"]:
+                checked += 1
+                self.assertFalse([k for k in a["ev"] if k.split()[0] in ("raise", "allin")], a["ev"])
+        self.assertGreater(checked, 10)
+
+    def test_the_assumption_is_written_as_conditional(self):
+        seed, t = find_seed(2, lambda t: 0.3 < cards.top_fraction(*t.hole[t.to_act]) <= 0.75
+                            and MODULE.analysis(t, t.to_act)["equity"] < MODULE.analysis(t, t.to_act)["fair"])
+        a = MODULE.analysis(t, t.to_act)
+        self.assertTrue(any(k.startswith("raise") for k in a["ev"]), a["ev"])
+        points = MODULE._candidate_points(t, t.to_act)
+        text = " ".join(p for kind, p in points if kind == CONDITIONAL)
+        self.assertIn("前 75%", text)
+        self.assertIn("經驗值", text)
+        self.assertNotIn("引擎只在勝率高於平分時才考慮加注，不詐唬。", text)  # 例外要寫出來，不能留下和實際相反的說法
+
+    def test_limping_a_good_heads_up_hand_gets_the_heads_up_title(self):
+        # 原本的標題「牌力領先」用在勝率沒高於一半的牌不準確
+        moments = []
+        for seed in range(40):
+            s = settings_for(2, seed=500 + seed)
+            if MODULE.new_state(s).to_act == HUMAN:  # 玩家是小盲，跛入
+                moments += [m for m in MODULE.review(s, ["call"], HUMAN) if m["level"] in ("key", "minor")]
+        for m in moments:
+            if m["title"] == "單挑小盲可以直接加注":
+                self.assertIn("前 75%", " ".join(p["text"] for p in m["points"]))
+        self.assertIn("單挑小盲可以直接加注", {m["title"] for m in moments})
 
 
 class EquityTableTests(TestCase):
@@ -281,7 +451,9 @@ class ReviewTests(SimpleTestCase):
         self.assertNotEqual(moments[0]["best"], "fold")
 
     def test_calling_an_all_in_with_trash_is_a_key_moment(self):
-        seed, t = find_seed(2, lambda t: t.button != HUMAN and cards.top_fraction(*t.hole[HUMAN]) >= 0.9)
+        # 2026-12-01 起兩人桌的對手範圍依人數放寬（加注過的人前 38%），10♠2♦ 這種牌跟注的損失剛好低於關鍵門檻；
+        # 改用最爛的 3% 起手牌，「拿爛牌硬跟 All in」的意思不變
+        seed, t = find_seed(2, lambda t: t.button != HUMAN and cards.top_fraction(*t.hole[HUMAN]) >= 0.97)
         moments = MODULE.review(settings_for(2, seed=seed), ["allin", "call"], HUMAN)
         self.assertEqual([(m["played"], m["best"], m["level"]) for m in moments], [("call", "fold", "key")])
 
@@ -292,9 +464,10 @@ class ReviewTests(SimpleTestCase):
         self.assertEqual([(m["played"], m["best"], m["title"]) for m in moments], [("allin", "fold", "All in 風險太高")])
 
     def test_checking_a_monster_misses_value(self):
-        # 牌力領先時只過牌，對手不用付錢；要列出「少賺了」，建議下注讓對手多付
+        # 牌力領先時只過牌，對手不用付錢；要列出「少賺了」，建議下注讓對手多付。
+        # 2026-12-01 起兩人桌對手跛入的範圍放寬，大盲翻牌前過牌也可能被列「建議：可以加注」；這裡只看翻牌那一步
         seed, t = flop_seed(lambda t: cards.evaluate(t.hole[HUMAN] + t.board)[0] >= 3)
-        moments = MODULE.review(settings_for(2, seed=seed), ["call", "check", "check"], HUMAN)
+        moments = [m for m in MODULE.review(settings_for(2, seed=seed), ["call", "check", "check"], HUMAN) if m["index"] >= 2]
         self.assertEqual(len(moments), 1)
         m = moments[0]
         self.assertEqual((m["index"], m["played"]), (2, "check"))
@@ -311,10 +484,12 @@ class ReviewTests(SimpleTestCase):
             t = flop_after_limp(seed)
             if not (t and middle_pair(t)):
                 continue
-            t = MODULE.apply(MODULE.apply(t, "raise 40"), "raise 160")
+            # 2026-12-01 起兩人桌按鈕跛入的範圍依人數放寬到前 88%，對手只加到 160 時中對子棄牌多半算棄太早；
+            # 加到 400 才是「對手的動作顯示牌可能比你大、該止損」的情境
+            t = MODULE.apply(MODULE.apply(t, "raise 40"), "raise 400")
             naive_equity = MODULE._naive_call(t)[0]
             read_equity = MODULE.analysis(t, HUMAN)["equity"]
-            moments = MODULE.review(settings_for(2, seed=seed), ["call", "check", "raise 40", "raise 160", "fold"], HUMAN)
+            moments = MODULE.review(settings_for(2, seed=seed), ["call", "check", "raise 40", "raise 400", "fold"], HUMAN)
             if moments and moments[-1]["level"] == "good":
                 self.assertLess(read_equity, naive_equity)
                 self.assertEqual((moments[-1]["index"], moments[-1]["title"]), (4, "精準止損：對手的動作顯示牌可能比你大"))
@@ -325,7 +500,8 @@ class ReviewTests(SimpleTestCase):
         # 使用者要求「建議」：差距比小失誤門檻小（但超過模擬誤差）時，不說你錯，只推薦更好的打法
         seed, t = flop_seed(lambda t: True)
         fake = {"equity": 0.6, "pot": 200, "to_call": 0, "legal": t.legal(HUMAN), "best": "raise 100",
-                "ev": {"check": 100.0, "raise 100": 107.0}, "pot_odds": 0.0, "ev_call": 0.0, "fair": 0.5}
+                "ev": {"check": 100.0, "raise 100": 107.0}, "pot_odds": 0.0, "ev_call": 0.0, "fair": 0.5,
+                "expected": 1.0}
         with patch.object(MODULE, "analysis", return_value=fake):
             m = MODULE._judge(t, 2, "check")
         self.assertEqual((m["level"], m["title"]), ("suggest", "建議：可以加注到 100，讓對手多付一點"))
@@ -383,6 +559,16 @@ class ReviewTests(SimpleTestCase):
         self.assertGreater(len(moments), 5)
         self.assertTrue({m["level"] for m in moments} <= {"key", "minor", "suggest", "good"})
         self.assertEqual([m["index"] for m in moments], sorted(m["index"] for m in moments))
+
+    def test_engine_playing_every_seat_is_never_flagged_at_sixteen(self):
+        # 16 人桌也一樣：問題檢查和引擎用同一套標準（2026-12-01）
+        s = settings_for(16, seed=11)
+        t, actions = MODULE.new_state(s), []
+        while t.hand_no <= 2 and not MODULE.outcome(t):
+            action = "deal" if t.hand_over else (MODULE.forced(t) or MODULE.engine_move(t))["action"]
+            t = MODULE.apply(t, action)
+            actions.append(action)
+        self.assertEqual([m for m in MODULE.review(s, actions, HUMAN) if m["level"] != "good"], [])
 
     def test_engine_playing_every_seat_is_never_flagged(self):
         # 問題檢查的標準就是引擎的決策標準；引擎替玩家做的決定不能被挑錯
@@ -561,6 +747,23 @@ class GameApiTests(TestCase):
 
 
 @override_settings(OLLAMA_URL="http://127.0.0.1:9", OLLAMA_TIMEOUT=2)
+class SeatListTests(TestCase):
+    """手機的座位清單（2026-12-01）：牌桌在手機上縮成一半，座位字只剩 6–7px，完整資訊改列在牌桌下方。
+    清單只用 frame 的資料，所以一手牌進行中不能有別人的底牌或牌型。"""
+    client_class = AdminClient
+
+    def test_play_page_has_the_seat_list_container(self):
+        with patch.object(agent, "_chat", side_effect=OSError("測試不連模型")):
+            self.assertContains(self.client.get("/holdem/"), 'id="board-info"')
+
+    def test_sixteen_player_frame_hides_other_cards_during_the_hand(self):
+        t = MODULE.new_state(settings_for(16, seed=8))
+        for s in MODULE.frame(t, HUMAN)["seats"]:
+            if s["seat"] != HUMAN:
+                self.assertIn(s["cards"], ([None, None], []))
+                self.assertFalse(s["hand_name"])
+
+
 class PvpTableTests(TestCase):
     """真人對戰的開放牌桌（使用者要求「補入式」，2026-11-16；取代 2026-11-05 開桌的人自選真人座位）：
     牌桌一開始是空的，大家自己上桌（座位隨機）、房主補 AI；開始後要排隊，一手結束才補進去；

@@ -150,17 +150,25 @@ def limit_range(known, limit):
     return weighted_range(known, lambda a, b: 1.0 if TOP[frozenset((a, b))] <= limit else 0.0)
 
 
-def equity_vs(hole, board, ranges, sims, rng, mixture=False):
+def equity_vs(hole, board, ranges, sims, rng, mixture=False, stay=None):
     """蒙地卡羅模擬：hole 對上各對手（ranges 是 weighted_range 的結果）打到攤牌的勝率，平手按人數平分。
 
     mixture=True 時每次只隨機挑一位對手單挑，用來估計「加注後只有一個人跟」的勝率。
+    stay（2026-12-01）：和 ranges 同長度，每位對手留下來的機率（還沒表態的人多半會棄牌）；每次模擬依機率決定他在不在，
+    一位都不在就算自己贏。None 或全部 1.0 時不多抽亂數，結果和原本完全一樣。mixture=True 時不看 stay。
     """
     known = set(hole) | set(board)
     deck = [c for c in DECK if c not in known]
     need = 5 - len(board)
     total = 0.0
     for _ in range(sims):
-        chosen = [rng.choice(ranges)] if mixture else ranges
+        if mixture:
+            chosen = [rng.choice(ranges)]
+        elif stay is None:
+            chosen = ranges
+        else:
+            # 機率是 1 或 0 時直接決定、不抽亂數：全部 1.0 時亂數的順序和不給 stay 一樣
+            chosen = [r for r, p in zip(ranges, stay) if p >= 1 or (p > 0 and rng.random() < p)]
         used, opponents = set(), []
         for combos, cum in chosen:
             for _ in range(20):

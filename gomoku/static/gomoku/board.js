@@ -71,6 +71,24 @@ window.GameBoard = (() => {
     ring(ctx, canvas, name, "#1a73e8", []);
   }
 
+  // 先選再確認（2026-12-02）：選好、還沒確認的一手畫成半透明的子，加上橘色的行列線和外圈，
+  // 手機上手指蓋住的地方也看得出選在哪一行哪一列；和說明座標的藍色標示分開
+  function chosenMark(ctx, canvas, name, color) {
+    const [px, py] = toPixel(...parse(name), canvas);
+    ctx.save();
+    ctx.strokeStyle = "rgba(230, 120, 0, 0.6)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(PAD, py);
+    ctx.lineTo(canvas.width - PAD, py);
+    ctx.moveTo(px, PAD);
+    ctx.lineTo(px, canvas.height - PAD);
+    ctx.stroke();
+    ctx.restore();
+    stone(ctx, canvas, name, color, 0.7);
+    ring(ctx, canvas, name, "#e67800", []);
+  }
+
   // 新落下的一子放大進場（動畫）；系統要求減少動態時不播。局面一律是伺服器給的 frame
   // 「新的一子」是玩家剛點、還在等伺服器的那一子，或局面上的最後一手；同一子只播一次，伺服器確認時不再重播
   const DROP_MS = 180;
@@ -122,7 +140,7 @@ window.GameBoard = (() => {
       ctx.arc(px, py, 4, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.font = "14px system-ui, sans-serif";
+    ctx.font = "bold 17px system-ui, sans-serif"; // 座標字放大（2026-12-02）：手機上畫布縮成一半左右，14px 只剩 7px 看不清楚
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     for (let i = 0; i < SIZE; i++) {
@@ -157,6 +175,7 @@ window.GameBoard = (() => {
     }
     if (view.pending) stone(ctx, canvas, view.pending, SEAT_STONE[view.hoverSeat], 1, view.pending === popped ? grow : 1);
     if (view.hover) stone(ctx, canvas, view.hover, SEAT_STONE[view.hoverSeat], 0.4);
+    if (view.chosen) chosenMark(ctx, canvas, view.chosen, SEAT_STONE[view.hoverSeat]);
     if (view.marks) {
       stone(ctx, canvas, view.marks.played, SEAT_STONE[view.marks.seat], 0.45);
       ring(ctx, canvas, view.marks.played, "#d93025", []);

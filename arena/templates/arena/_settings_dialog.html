@@ -1,0 +1,62 @@
+{% comment %}
+頭像選單的「設定」（使用者要求，2026-12-02）：外觀（跟著系統／淺色／深色）、各遊戲的預設設定、房間預設。
+全部存在這台電腦的瀏覽器（localStorage），由 prefs.js 讀寫；選項目錄 game-catalog 來自 context_processors.game_catalog（範本資料，不是新的請求）。
+{% endcomment %}{% if user.is_authenticated %}
+{{ game_catalog|json_script:"game-catalog" }}
+<dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-dialog-title">
+  <form method="dialog" class="settings-dialog-inner">
+    <header class="settings-dialog-head">
+      <h2 id="settings-dialog-title">設定</h2>
+      <button value="close" class="icon-button" aria-label="關閉設定">關閉</button>
+    </header>
+    <section>
+      <h3>外觀</h3>
+      <div class="theme-choices" role="radiogroup" aria-label="外觀">
+        <label><input type="radio" name="theme" value="system"> 跟著系統</label>
+        <label><input type="radio" name="theme" value="light"> 淺色</label>
+        <label><input type="radio" name="theme" value="dark"> 深色</label>
+      </div>
+      <h3>文字大小</h3>
+      <div class="theme-choices" role="radiogroup" aria-label="文字大小">
+        <label><input type="radio" name="text-size" value="small"> 小</label>
+        <label><input type="radio" name="text-size" value="medium"> 中</label>
+        <label><input type="radio" name="text-size" value="large"> 大</label>
+      </div>
+    </section>
+    <section>
+      <h3>落子方式</h3>
+      <p class="muted">先選再確認：點一下先標出位置，再點同一個位置或按「確定」才下，避免手機上誤觸。</p>
+      <div class="choice-list" role="radiogroup" aria-label="落子方式">
+        <label><input type="radio" name="place" value="auto"> 自動（觸控螢幕先選再確認，滑鼠點一下就下）</label>
+        <label><input type="radio" name="place" value="confirm"> 一律先選再確認</label>
+        <label><input type="radio" name="place" value="direct"> 一律點一下就下</label>
+      </div>
+    </section>
+    <section>
+      <h3>各遊戲的預設設定</h3>
+      <p class="muted">開新局時套用。接著下、復盤、觀戰、加入別人的房間時，照那一盤原本的設定。</p>
+      <label>遊戲 <select id="prefs-game"></select></label>
+      <div id="prefs-game-fields" class="prefs-fields"></div>
+    </section>
+    <section>
+      <h3>房間預設</h3>
+      <p class="muted">首頁按「建立對戰房間」時套用。</p>
+      <div class="prefs-fields">
+        <label>房間的遊戲 <select id="prefs-room-game"></select></label>
+        <label>房間 <select id="prefs-room-lock">
+          <option value="open">公開（房間列表看得到，都能加入）</option>
+          <option value="random">上鎖（自動產生房間密碼）</option>
+        </select></label>
+        <label>撲克的勝率表 <select id="prefs-room-equity">
+          <option value="show">允許查看</option>
+          <option value="hide">禁用</option>
+        </select></label>
+      </div>
+    </section>
+    <footer class="settings-dialog-foot">
+      <p id="prefs-saved" class="muted" role="status" aria-live="polite">改了就會存在這台電腦的瀏覽器；換電腦或瀏覽器要重新設定。</p>
+      <button value="close" class="primary">完成</button>
+    </footer>
+  </form>
+</dialog>
+{% endif %}

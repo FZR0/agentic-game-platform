@@ -106,10 +106,8 @@ _server = local.server_settings(OLLAMA_URL)
 OLLAMA_MODEL = os.environ.get('OLLAMA_MODEL', _server.get('model', 'gemma4:26b'))  # 研究用伺服器上測得最快最穩（2026-10-14 使用者決定）
 # 建立連線最多等幾秒（arena/narrator.py::_QuickConnection）：伺服器不在時不必等 Windows 預設的約 21 秒
 OLLAMA_CONNECT_TIMEOUT = 3
-# 每個 Ollama 請求的上下文長度（options.num_ctx，narrator.chat 加上）。不指定時 Ollama 用伺服器預設值，可能開得非常大，
-# 研究用伺服器的記憶體會被吃光而當掉（gemma4:31b 曾載入後佔約 100 GB），所以預設每個請求都明確帶這個值。
-# None 表示不送：借用的 5080 已把模型固定成 16384，自己設定會蓋過它，並讓模型對所有人重新載入（2026-11-27）。
-OLLAMA_NUM_CTX = int(os.environ['OLLAMA_NUM_CTX']) if 'OLLAMA_NUM_CTX' in os.environ else _server.get('num_ctx', 8192)
+# 上下文長度（options.num_ctx）一律不送，用伺服器自己的設定（使用者決定，2026-11-27）：借用的 5080 已把模型固定成 16384，
+# 自己設定會蓋過它，並讓模型對所有人重新載入。換回研究用伺服器前先看 docs/交接.md 第 6 節：它不帶 num_ctx 時曾有當機的風險。
 OLLAMA_RETRY_AFTER = 180  # 秒；呼叫 Ollama 連不上或逾時後，這段時間內直接由引擎代下，不再每一步都等到逾時
 # 模型閒置多久後由 Ollama 卸載；啟動對戰平台-本機AI.bat 設成 2m，讓本機的顯示卡記憶體盡快釋放。
 # None 表示不送、用伺服器的預設值，測速也不卸載模型（5080 不能動別人在用的模型，2026-11-27）。
@@ -164,6 +162,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'arena.context_processors.active_room',  # 每一頁頂端的「回到房間」（2026-11-13）
+                'arena.context_processors.game_catalog',  # 頭像選單的設定視窗：各遊戲的設定欄位（2026-12-02）
                 'arena.context_processors.viewer_name',  # 頂端與 play.html 的自己名稱，和別人看到的一樣（遊客加「（遊客）」）
             ],
         },
