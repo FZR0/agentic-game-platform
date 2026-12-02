@@ -2306,6 +2306,11 @@ class GuestTests(TestCase):
         self.assertFalse(guest.has_usable_password())  # 沒有密碼：別人不能用這個名稱登入
         self.assertEqual(LoginRecord.objects.get(user=guest).ip, "203.0.113.40")
 
+    def test_anonymous_login_page_has_no_site_links(self):
+        # 沒登入時「首頁、對局紀錄…」點了只會回到登入頁，不要顯示（2026-12-02）
+        page = Client().get("/accounts/login/").content.decode()
+        self.assertNotIn('class="site-nav"', page)
+
     def test_a_guest_name_already_used_by_a_guest_returns_to_that_guest(self):
         # 使用者決定（2026-12-02，做法 B）：同名的遊客就是同一個人，回到原本的帳號和紀錄；風險由遊客自己承擔
         _, _, guest = self.enter_as_guest(data={"name": "阿遊"})

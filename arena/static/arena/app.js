@@ -179,12 +179,12 @@ function draw() {
 
 // ---- AI 教練面板 ----
 
-function setCoachOpen(open) {
+function setCoachOpen(open, remember = true) {
   $("coach").hidden = !open;
   $("app").classList.toggle("coach-open", open);
   $("coach-toggle").setAttribute("aria-expanded", String(open));
   if (open) setUnread(0);
-  storageSet(COACH_KEY, open ? "1" : "0");
+  if (remember) storageSet(COACH_KEY, open ? "1" : "0");
 }
 
 function setUnread(n) {
@@ -2096,7 +2096,10 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-setCoachOpen(storageGet(COACH_KEY) === "1");
+// 沒選過時，寬螢幕（1440px 以上，和 style.css 同一個斷點）預設打開 AI 教練，畫面才不會兩邊空空的（2026-12-02）；
+// 這次不記下來，使用者自己按過才記
+const coachChoice = storageGet(COACH_KEY);
+setCoachOpen(coachChoice === null ? window.matchMedia("(min-width: 1440px)").matches : coachChoice === "1", false);
 loadModels();
 const opening = new URLSearchParams(window.location.search);
 const openId = Number(opening.get("resume") || opening.get("review") || opening.get("watch"));

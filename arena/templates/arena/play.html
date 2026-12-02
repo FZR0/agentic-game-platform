@@ -228,8 +228,6 @@
     <main class="board-area">
       <p id="game-status" class="game-status"></p>
       <canvas id="board" width="640" height="640" aria-label="{{ module.name }}棋盤"></canvas>
-      {# 手機的座位清單（2026-12-01）：遊戲有 GameBoard.renderSeats（撲克）才會填內容並顯示，style.css 只在 640px 以下顯示 #}
-      <ol id="board-info" class="board-info" aria-label="座位清單" hidden></ol>
       <div id="review-nav" class="review-nav" hidden>
         <button id="nav-first" title="第一手（Home）" aria-label="第一手"><svg class="icon" aria-hidden="true"><use href="#i-chevrons-left"></use></svg></button>
         <button id="nav-prev" title="上一手（←）" aria-label="上一手"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>
@@ -248,6 +246,11 @@
         <span class="muted">說明中的藍色標籤（座標或牌）可滑過或點選，在畫面上標出位置。</span>
       </div>
     </main>
+    {% comment %}座位清單（2026-12-01 手機；2026-12-02 寬螢幕放在牌桌右邊）：遊戲有 GameBoard.renderSeats（撲克）才會填內容並顯示。
+      style.css：640px 以下排在對局區塊下面，1440px 以上是第三欄，中間的寬度不顯示（牌桌上的名牌就看得清楚）{% endcomment %}
+    <aside class="side-info" aria-label="座位清單">
+      <ol id="board-info" class="board-info" hidden></ol>
+    </aside>
   </div>
 
   {# 倒數（2026-11-13）：房主按「開始」後，房間裡每個人（含觀戰）都看到 #}

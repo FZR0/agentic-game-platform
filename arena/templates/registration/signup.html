@@ -1,6 +1,7 @@
 {% extends "arena/base.html" %}
 {% block title %}註冊｜益智遊戲 AI 教練{% endblock %}
 {% block content %}
+<div class="auth-card">{# 置中的卡片（2026-12-02）：原本是靠左的小表單，寬螢幕上四周很空 #}
   <h1 class="page-title">註冊帳號</h1>
   <form method="post" class="account-form">
     {% csrf_token %}
@@ -13,4 +14,5 @@
     <button type="submit" class="button primary">註冊並登入</button>
   </form>
   <p class="account-switch">已經有帳號？<a href="{% url 'login' %}">登入</a></p>
+</div>
 {% endblock %}

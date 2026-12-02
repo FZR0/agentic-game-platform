@@ -12,12 +12,14 @@
 <body>
   <header class="topbar site-bar">
     <a href="{% url 'arena:home' %}" class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">益智遊戲 AI 教練</span></a>
+    {% if user.is_authenticated %}{# 沒登入時這些頁面都只會轉回登入頁，不顯示（2026-12-02） #}
     <nav class="site-nav" aria-label="主要頁面">
       <a href="{% url 'arena:home' %}"{% if nav == "home" %} aria-current="page"{% endif %}>首頁</a>
       <a href="{% url 'arena:history' %}"{% if nav == "history" %} aria-current="page"{% endif %}>對局紀錄</a>
       <a href="{% url 'arena:guide' %}"{% if nav == "guide" %} aria-current="page"{% endif %}>怎麼玩</a>
       <a href="{% url 'arena:join' %}"{% if nav == "join" %} aria-current="page"{% endif %}>房間列表</a>
     </nav>
+    {% endif %}
     <div class="account-bar">{% include "arena/_account_menu.html" %}</div>
   </header>
   <main class="page">
