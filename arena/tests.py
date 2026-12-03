@@ -788,6 +788,20 @@ class AblationTests(TestCase):
         self.assertEqual({r.kind for r in ModelRun.objects.all()},
                          {"ablation_full", "ablation_none", "ablation_candidates"})
 
+    def test_takeover_pairs_are_left_out_of_mcnemar(self):
+        # full 犯了關鍵失誤、none 由引擎代下：代下那一步是引擎的，不能記成「只有 full 犯錯」，
+        # 否則 p 值會讓不查證看起來比較好（2026-12-03 審查）
+        from .management.commands.verify_ablation import summarize_positions
+        base = {"tactical": True, "rejected": 0, "calls": 1, "seconds": 1.0}
+        rows = [{**base, "pos": 0, "round": 0, "cond": "full", "level": "key"},
+                {**base, "pos": 0, "round": 0, "cond": "none", "level": "fallback"},
+                {**base, "pos": 1, "round": 0, "cond": "full", "level": "key"},
+                {**base, "pos": 1, "round": 0, "cond": "none", "level": "ok"}]
+        test = summarize_positions(rows)["McNemar full 對 none"]
+        self.assertEqual(test["配對數"], 1)
+        self.assertEqual(test["排除的代下配對"], 1)
+        self.assertEqual(test["只有 full 犯關鍵失誤"], 1)
+
     def test_an_unreachable_server_stops_instead_of_counting_as_failures(self):
         # 伺服器卡住時每個條件都會失敗，算進結果會把三組拉成一樣
         summary = self.run_experiment(lambda *a: (_ for _ in ()).throw(OSError("timed out")))
@@ -2434,6 +2448,27 @@ class GuestTests(TestCase):
         response = client.post("/accounts/guest/", {"name": "正式"}, REMOTE_ADDR="203.0.113.41")
         self.assertNotIn("_auth_user_id", client.session)
         self.assertContains(response, "已經有人用了")
+
+    def assert_cannot_enter_by_name(self, name):
+        client = Client()
+        response = client.post("/accounts/guest/", {"name": name}, REMOTE_ADDR="203.0.113.42")
+        self.assertNotIn("_auth_user_id", client.session)
+        self.assertContains(response, "已經有人用了")
+
+    def test_a_passwordless_admin_cannot_be_entered_from_the_guest_form(self):
+        # createsuperuser --noinput 建的管理員沒有密碼，名稱預設是帳號：輸入 admin 就變成管理員（2026-12-03 審查）
+        admin = User.objects.create_superuser("admin", password=None)
+        self.assertFalse(admin.has_usable_password())
+        self.assert_cannot_enter_by_name("admin")
+
+    def test_an_old_guest_cannot_be_taken_over_by_its_public_name(self):
+        # 2026-11-27 以前的遊客沒有取名稱，畫面上顯示的就是帳號「遊客-XXXXXX」；他們沒看過「別人輸入名稱也能進入」的說明，
+        # 照著房間裡看到的名稱輸入不能進入他們的帳號（2026-12-03 審查）
+        old = User(username="遊客-AB2CDE")
+        old.set_unusable_password()
+        old.save()
+        self.assertEqual(old.profile.name, "遊客-AB2CDE")
+        self.assert_cannot_enter_by_name("遊客-AB2CDE")
 
     def account_menu(self, client):
         page = client.get("/").content.decode()

@@ -129,13 +129,19 @@ def summarize_positions(rows):
         entry["平均呼叫次數"] = round(statistics.mean(r["calls"] for r in items), 2)
         entry["每手秒數中位數"] = round(statistics.median(r["seconds"] for r in items), 2)
         result["conditions"][cond] = entry
-    key = {(r["pos"], r["round"], r["cond"]): r["level"] == "key" for r in rows}
+    level = {(r["pos"], r["round"], r["cond"]): r["level"] for r in rows}
+    key = {k: lv == "key" for k, lv in level.items()}
     for other in ("none", "candidates", "random"):
-        pairs = [(p, rd) for p, rd, c in key if c == "full" and (p, rd, other) in key]
+        both = [(p, rd) for p, rd, c in level if c == "full" and (p, rd, other) in level]
+        # 任一方是引擎代下的配對不算（2026-12-03 審查修正）：代下的那一步是引擎的，算成「沒有關鍵失誤」
+        # 會讓代下多的條件看起來比較少犯錯；排除了幾對另外寫出來
+        pairs = [(p, rd) for p, rd in both
+                 if "fallback" not in (level[(p, rd, "full")], level[(p, rd, other)])]
         only_full = sum(key[(p, rd, "full")] and not key[(p, rd, other)] for p, rd in pairs)
         only_other = sum(key[(p, rd, other)] and not key[(p, rd, "full")] for p, rd in pairs)
         result[f"McNemar full 對 {other}"] = {
-            "配對數": len(pairs), "只有 full 犯關鍵失誤": only_full, f"只有 {other} 犯關鍵失誤": only_other,
+            "配對數": len(pairs), "排除的代下配對": len(both) - len(pairs),
+            "只有 full 犯關鍵失誤": only_full, f"只有 {other} 犯關鍵失誤": only_other,
             "雙尾 p": round(exact_binomial_p(only_full, only_full + only_other), 4)}
     return result
 

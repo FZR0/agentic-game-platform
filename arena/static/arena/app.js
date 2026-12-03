@@ -498,11 +498,12 @@ function showInvite(code) {
   $("invite").hidden = !code;
   if (!code) return;
   $("room-code").textContent = code;
+  // 兩顆按鈕每次都設：Firefox 重新整理時會把舊連結填回輸入框，放在下面的提早返回之後就一直是隱藏的（2026-12-03 審查）
+  $("share-invite").hidden = !navigator.share; // 分享選單只有 https（或 localhost）而且瀏覽器支援時才有
+  $("qr-invite").hidden = typeof qrcode !== "function"; // vendor/qrcode.js 沒載到就不提供
   const link = `${window.location.origin}/join/${code}/`;
   if ($("invite-link").value === link) return; // 每次推送都會呼叫，連結沒變就不必重畫 QR 碼
   $("invite-link").value = link;
-  $("share-invite").hidden = !navigator.share; // 分享選單只有 https（或 localhost）而且瀏覽器支援時才有
-  $("qr-invite").hidden = typeof qrcode !== "function"; // vendor/qrcode.js 沒載到就不提供
   if (!$("invite-qr").hidden) drawInviteQr();
 }
 
