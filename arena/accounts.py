@@ -254,12 +254,20 @@ def guest(request):
 def _guest_named(name):
     """同名的遊客就是同一個人（使用者決定，2026-12-02，做法 B）：輸入的名稱屬於某個遊客（沒有可用密碼）就回到那個帳號，
     下過的對局都在。別人輸入這個名稱也能進入，這個風險由遊客自己承擔（遊客說明與登出確認都有寫）；
-    有密碼的帳號（含升級過的遊客）不行。照別人看到的樣子輸入「名稱（遊客）」也認得。"""
+    有密碼的帳號（含升級過的遊客）不行。照別人看到的樣子輸入「名稱（遊客）」也認得。
+    只認「遊客」按鈕建立、自己取過名稱的帳號（2026-12-03 審查修正）：
+    - 管理員、停用的帳號不行：createsuperuser --noinput 建的管理員也沒有密碼，名稱又預設是帳號，輸入 admin 就能登入；
+    - 2026-11-27 以前的遊客不行：他們的名稱就是公開顯示的帳號「遊客-XXXXXX」，當初被告知只能從原本的瀏覽器登入，
+      沒看過「別人輸入名稱也能進入」的說明。這兩種名稱一樣算已被使用，由 GuestForm 回「已經有人用了」。"""
     name = name.strip()
     if name.endswith(GUEST_MARK):
         name = name[:-len(GUEST_MARK)].strip()
     profile = Profile.objects.filter(name__iexact=name).select_related("user").first() if name else None
-    return profile.user if profile and not profile.user.has_usable_password() else None
+    user = profile.user if profile else None
+    if (not user or user.has_usable_password() or user.is_staff or user.is_superuser or not user.is_active
+            or not user.username.startswith(GUEST_PREFIX) or profile.name == user.username):
+        return None
+    return user
 
 
 def _create_guest(form):

@@ -170,7 +170,7 @@
       {# 真人對戰等對手加入時：房間密碼與邀請連結 #}
       <div id="invite" class="invite" hidden>
         <p>把房間編號 <strong id="room-code" class="room-code"></strong> 或下面的連結傳給朋友，朋友登入後就能加入；房間上鎖時也要給房間密碼。</p>
-        <div class="invite-link"><input id="invite-link" type="text" readonly aria-label="邀請連結"><button id="copy-invite" type="button">複製連結</button></div>
+        <div class="invite-link"><input id="invite-link" type="text" readonly autocomplete="off" aria-label="邀請連結"><button id="copy-invite" type="button">複製連結</button></div>
         {% comment %}分享與 QR 碼（2026-12-01 使用者要求）：「分享」用手機或系統的分享選單（navigator.share，不支援就不顯示）；
           QR 碼在瀏覽器裡由 vendor/qrcode.js 畫出邀請連結，旁邊的朋友用手機相機掃就能打開。app.js::showInvite{% endcomment %}
         <div class="invite-actions">
