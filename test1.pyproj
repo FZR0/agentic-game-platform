@@ -69,12 +69,18 @@
     <Compile Include="arena\migrations\0011_room_password.py" />
     <Compile Include="arena\migrations\0012_player_ai.py" />
     <Compile Include="arena\migrations\0013_profile.py" />
+    <Compile Include="arena\migrations\0014_long_action_indices.py" />
     <Compile Include="arena\migrations\__init__.py" />
     <Compile Include="arena\models.py" />
+    <Compile Include="arena\db_retry.py" />
     <Compile Include="arena\narrator.py" />
     <Compile Include="arena\operations.py" />
+    <Compile Include="arena\poker_cache.py" />
     <Compile Include="arena\orchestrator.py" />
     <Compile Include="arena\realtime.py" />
+    <Compile Include="arena\review_jobs.py" />
+    <Compile Include="arena\test_review_jobs.py" />
+    <Compile Include="arena\test_stability.py" />
     <Compile Include="arena\tests.py" />
     <Compile Include="arena\urls.py" />
     <Compile Include="arena\views.py" />
@@ -134,6 +140,9 @@
     <Content Include="arena\model_benchmarks_5080.json" />
     <Content Include="arena\model_benchmarks_research.json" />
     <Content Include="arena\static\arena\app.js" />
+    <Content Include="arena\static\arena\lobby.css" />
+    <Content Include="arena\static\arena\lobby.js" />
+    <Content Include="arena\static\arena\play.css" />
     <Content Include="arena\static\arena\prefs.js" />
     <Content Include="arena\static\arena\style.css" />
     <Content Include="arena\static\arena\vendor\qrcode.js" />
@@ -145,6 +154,7 @@
     <Content Include="arena\templates\arena\_icons.html" />
     <Content Include="arena\templates\arena\_notices.html" />
     <Content Include="arena\templates\arena\_room_banner.html" />
+    <Content Include="arena\templates\arena\_room_list.html" />
     <Content Include="arena\templates\arena\_settings_dialog.html" />
     <Content Include="arena\templates\arena\_theme.html" />
     <Content Include="arena\templates\arena\base.html" />

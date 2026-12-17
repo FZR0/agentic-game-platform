@@ -1,0 +1,707 @@
+/* 棋盤固定在第一欄。即使教練收起或新增說明，也不改變棋盤位置。 */
+.app {
+  --board-max: clamp(360px, 100dvh - 14rem, 760px);
+  --side: clamp(340px, 30vw, 440px);
+  display: grid;
+  grid-template-columns: minmax(0, var(--board-max)) var(--side);
+  grid-template-areas: "notices notices" "board side" "seats side";
+  grid-template-rows: auto max-content auto;
+  justify-content: center;
+  align-items: start;
+  column-gap: clamp(18px, 2.5vw, 38px);
+  padding: 18px 24px 28px;
+}
+.app > .notices { grid-area: notices; margin: 0 0 12px; }
+.app:has(> .notices > :not([hidden])) { --board-max: clamp(340px, 100dvh - 17rem, 720px); }
+.app.is-review { --board-max: clamp(340px, 100dvh - 18.5rem, 720px); }
+.app .coach, .app .room-panel { grid-area: side; }
+.board-area { grid-area: board; min-width: 0; width: 100%; max-width: var(--board-max); justify-self: center; }
+.side-info { grid-area: seats; min-width: 0; }
+.play-bar { gap: 8px 14px; padding: 9px clamp(14px, 3vw, 48px); }
+.play-bar .menu { position: static; }
+.play-bar .actions { gap: 8px; }
+.play-bar .actions .popover { right: 20px; top: calc(100% + 4px); max-height: calc(100dvh - 100px); }
+.play-bar .actions .settings { width: min(420px, calc(100vw - 32px)); padding: 20px; }
+.play-bar .account-menu > summary { padding: 4px; }
+.play-bar .account-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.play-bar .status { order: 5; }
+.play-bar .panel-anchor { display: contents; }
+.play-bar .menu:has(#more-toggle) { order: 4; }
+.play-bar .menu > button, .coach-toggle, #start-review { padding: 7px 13px; font-size: .875rem; }
+.play-bar .more-actions { width: min(280px, calc(100vw - 24px)); padding: 8px; }
+.more-actions :is(button, a) {
+  width: 100%; text-align: left; display: flex; align-items: center;
+  justify-content: flex-start; background: transparent; border-color: transparent;
+}
+.more-actions :is(button, a):hover { background: var(--panel-2); }
+#secondary-actions button { color: var(--warn); }
+#settings-panel label { min-width: 0; }
+#settings-panel select { min-width: 0; }
+#room-lock { padding: 12px; margin: 0 0 16px; border: 0; border-radius: 10px; background: var(--panel-2); }
+#room-lock-form input { flex-basis: 100%; }
+.app .coach { top: 84px; height: calc(100dvh - 108px); max-height: 960px; }
+.app:has(> .notices > :not([hidden])) .coach { height: calc(100dvh - 166px); }
+.app .coach-head strong { letter-spacing: .02em; }
+.coach .tabs:not(:has(button:not([hidden]) ~ button:not([hidden]))) { display: none; }
+.coach .tabs button { padding-inline: 4px; min-width: 0; }
+.coach .tabs button[aria-selected="true"] { color: var(--on-accent); background: var(--accent); }
+.coach .tab-panel { min-height: 0; }
+.coach .footnote { font-size: .76rem; line-height: 1.55; margin-bottom: 0; }
+.coach .entries > li { overflow-wrap: anywhere; }
+.coach .entries .key { color: var(--text); font-size: 1rem; line-height: 1.55; }
+.coach .entries .head { font-size: .89rem; }
+.coach .entries summary { padding-block: 5px; }
+.coach #thoughts-empty { margin: 0; padding: 20px; border-radius: 12px; background: var(--panel-2); }
+.app .game-status { border: none; background: var(--panel); font-size: .94rem; overflow-wrap: anywhere; }
+.app .game-status::before { box-shadow: 0 0 0 4px var(--accent-soft); margin-inline: 4px; }
+.app .board-options { justify-content: space-between; color: var(--muted); }
+.board-options label { min-height: 44px; }
+.board-options input { width: 18px; height: 18px; }
+#coach-preview { flex: 1 1 100%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--accent); }
+.app.is-review #game-actions, #game-actions:not(:has(button)) { display: none; }
+.app .review-nav { display: grid; grid-template-columns: 44px 44px 1fr 44px 44px; width: 100%; margin: 10px 0 0; }
+.app .review-nav button { padding: 0; }
+.app .review-nav span { min-width: 0; font-size: .9rem; }
+.timeline { position: relative; grid-column: 1/-1; margin: 0 8px; }
+.timeline input { display: block; width: 100%; margin: 0; height: 38px; accent-color: var(--accent); cursor: pointer; }
+#review-ticks { position: absolute; inset: auto 8px 2px; pointer-events: none; }
+#review-ticks i { position: absolute; bottom: 0; width: 5px; height: 7px; background: var(--minor); border-radius: 2px; transform: translateX(-50%); }
+#review-ticks .key { background: var(--warn); height: 10px; }
+#review-ticks .good { background: var(--accent); }
+#review-ticks .suggest { background: var(--coord); }
+.room-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.app.in-lobby {
+  grid-template-columns: minmax(0, 790px);
+  grid-template-areas: "notices" "board" "side";
+}
+.in-lobby .board-area { max-width: none; }
+.in-lobby .board-area > :not(#game-status, #connection-status), .in-lobby .side-info { display: none; }
+.in-lobby .game-status { margin: 0; padding: 0 4px; background: transparent; box-shadow: none; }
+.play-page:has(.in-lobby) #settings-toggle { display: none; }
+.room-heading { display: flex; align-items: center; gap: 15px; margin: 4px 0 10px; }
+.room-heading h2 { font-size: 1.32rem; line-height: 1.4; margin: 0; }
+.room-heading img { border-radius: 10px; object-fit: cover; }
+.room-heading span { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+#room-options { margin-left: auto; }
+.app:not(.in-lobby) .room-heading { display: none; }
+.room-panel > :is(.invite, .room-start, .room-card, .room-footer) { margin: 0; }
+.room-panel .room-card { padding: 16px 18px; }
+.room-panel .room-card-title { font-size: 1rem; }
+.room-panel .room-card-title .muted { float: right; color: var(--accent); }
+.room-panel .room-seats { grid-template-columns: repeat(auto-fit, minmax(min(235px,100%), 1fr)); gap: 10px; }
+.room-panel .room-seats li { display: flex; flex-flow: row wrap; align-items: center; gap: 8px 10px; min-width: 0; padding: 12px; }
+.room-panel .seat-actions { flex: 1 1 100%; }
+.room-panel .room-card .room-action { padding: 6px 12px; min-height: 44px; border-radius: 10px; }
+.room-panel .room-card details { margin-left: auto; }
+.room-panel .room-card details[open] { flex-basis: 100%; }
+.room-panel summary { min-height: 44px; padding-block: 8px; font-weight: 600; }
+.room-panel #room-members { order: 4; }
+.room-panel #room-members:not([open]) { padding-block: 5px; }
+.room-panel #room-members:not([open]) summary { margin: 0; }
+.room-panel .room-footer { order: 5; }
+.room-panel .room-start { order: 3; background: transparent; border: 0; padding: 4px 0; font-size: .88rem; }
+.room-panel .invite { order: 2; padding: 0 14px; background: var(--panel); border-color: var(--border); }
+.room-panel .invite[open] { padding-bottom: 14px; }
+.room-panel .invite summary { color: var(--accent); }
+.room-panel .invite-first:not([open]) { background: var(--accent); }
+.room-panel .invite-first:not([open]) summary { color: var(--on-accent); }
+.room-panel .invite p { font-size: .875rem; }
+.room-panel .room-start button:disabled { background: var(--panel-2); color: var(--muted); opacity: 1; border-color: var(--border); }
+
+.game-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0 0 12px;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+  font-weight: 600;
+}
+.game-status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.game-status:empty::before { visibility: hidden; }
+
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* 先選再確認（2026-12-02）：棋盤正下方一條，「確定」最大、離「取消」遠一點，避免又誤觸 */
+.place-confirm { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; padding: 8px 10px 8px 14px;
+  border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft); font-weight: 600; }
+.place-confirm > span { flex: 1 1 auto; min-width: 0; }
+.place-confirm button { min-height: 44px; padding: 8px 16px; }
+.place-confirm .primary { min-width: 6.5em; }
+@media (max-width: 640px) {
+  .place-confirm { position: sticky; bottom: 8px; z-index: 5; box-shadow: var(--shadow); }
+}
+
+/* 復盤的 ⏮ ◀ ▶ ⏭：一條分段按鈕 */
+.review-nav {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  margin: 14px auto 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+.review-nav button { padding: 6px 12px; border-color: transparent; background: transparent; }
+.review-nav button:hover:not(:disabled) { border-color: transparent; background: var(--panel-2); }
+.review-nav span { min-width: 8em; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+
+.legend { text-align: center; font-size: 0.875rem; margin: 10px 0 0; }
+
+.dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin: 0 4px 0 12px;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+.dot.played { border: 3px solid #d93025; }
+.dot.best { border: 3px dashed #1e8e3e; }
+
+.board-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  margin-top: 10px;
+  font-size: 0.875rem;
+}
+.board-tools label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.board-tools input[type="checkbox"] { accent-color: var(--accent); }
+
+.coach {
+  position: sticky;
+  top: 80px;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 100px);
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+
+.coach-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.coach-head strong { font-size: 1.0625rem; }
+.icon-button { padding: 2px 10px; border-color: transparent; background: transparent; }
+.icon-button:hover:not(:disabled) { border-color: transparent; background: var(--panel-2); }
+
+/* 分頁：一條分段按鈕 */
+.tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.tabs button {
+  flex: 1;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+.tabs button:hover:not(:disabled, [aria-selected="true"]) { color: var(--text); }
+.tabs button[aria-selected="true"] { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
+
+.tab-panel, .popover, .ask-panel .answers { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.tab-panel { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 2px 4px; }
+.ask-panel { display: flex; flex-direction: column; overflow: hidden; }
+.ask-panel .answers { flex: 1; min-height: 0; overflow-y: auto; }
+.ask-box { margin-top: 8px; }
+
+/* 問 AI（2026-11-18 參考 Gemini 側欄）：還沒問時中間是問候語；問答是一問一答的對話 */
+.ask-welcome {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px 8px;
+  text-align: center;
+}
+.ask-welcome[hidden] { display: none; }
+.ask-welcome p { margin: 0; }
+.ask-welcome .muted { max-width: 30em; font-size: 0.8125rem; }
+.ask-spark { color: var(--accent); font-size: 1.75rem; line-height: 1; }
+.ask-spark .icon { stroke-width: 1.6; }
+.ask-hello { font-size: 1.1875rem; font-weight: 700; }
+.ask-welcome:not([hidden]) + .answers { flex: 0 0 auto; }
+
+.answers { display: flex; flex-direction: column; gap: 18px; list-style: none; margin: 0; padding: 4px 2px; }
+.qa { display: flex; flex-direction: column; gap: 6px; }
+.qa-where { align-self: flex-end; color: var(--muted); font-size: 0.75rem; }
+.qa-question {
+  align-self: flex-end;
+  max-width: 85%;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 18px 18px 4px 18px;
+  background: var(--accent-soft);
+  overflow-wrap: anywhere;
+}
+.qa-answer {
+  padding: 4px 6px 6px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.qa-answer:hover { background: var(--panel-2); }
+.qa-answer .head:empty, .qa-answer .head:not(:has(.tag)) { display: none; }
+.qa-answer .text { margin: 6px 0 4px; line-height: 1.7; }
+.qa-answer .source { color: var(--muted); font-size: 0.75rem; }
+.qa-pending { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.875rem; }
+.qa-pending.failed { color: var(--warn); }
+.dots { display: inline-flex; gap: 3px; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: ask-dot 1.2s infinite ease-in-out; }
+.dots i:nth-child(2) { animation-delay: 0.15s; }
+.dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes ask-dot { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dots i { animation: none; opacity: 0.6; } }
+
+.footnote { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 0.75rem; line-height: 1.55; }
+
+/* ---- 說明清單 ---- */
+
+.entries { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.entries > li {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.entries .head { font-weight: 600; line-height: 1.5; }
+.entries .text { margin: 6px 0 4px; }
+
+.thoughts.clickable > li, .moments > li { cursor: pointer; }
+.thoughts.clickable > li:hover, .moments > li:hover { background: var(--panel-2); }
+.entries > li.active { border-color: var(--accent); background: var(--active); }
+
+/* 回答的重點：比內文醒目，一眼先看到結論 */
+.entries .key, .qa-answer .key {
+  margin: 8px 0 4px;
+  padding: 7px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.tag {
+  display: inline-block;
+  margin: 2px 4px 2px 0;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--tag-bg);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.7;
+  vertical-align: 1px;
+}
+.tag[data-evidence="規則確認"] { background: var(--ev-rule-bg); color: var(--ev-rule); }
+.tag[data-evidence="求解確認"] { background: var(--ev-solved-bg); color: var(--ev-solved); }
+.tag[data-evidence="引擎估計"] { background: var(--ev-estimate-bg); color: var(--ev-estimate); }
+.tag[data-evidence="條件式計算"] { background: var(--ev-cond-bg); color: var(--ev-cond); }
+
+.coord {
+  display: inline;
+  min-height: 0;
+  margin: 0 1px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--coord-bg);
+  color: var(--coord);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.coord:hover, .coord:focus-visible { background: var(--coord); color: var(--panel); }
+
+/* 建議問題：一顆顆圓角膠囊，靠左排在輸入框上方 */
+.quick-questions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.quick-questions button {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  font-size: 0.8125rem;
+  text-align: left;
+}
+.quick-questions button:hover:not(:disabled) { border-color: var(--accent); }
+
+/* 輸入框：一整塊圓角輸入區，上面一行標出正在問哪個局面，右邊是圓形的送出鈕 */
+.ask-form {
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  background: var(--raised);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s;
+}
+.ask-form:focus-within { border-color: var(--accent); }
+.ask-context { margin: 0 0 2px; color: var(--muted); font-size: 0.75rem; }
+.ask-row { display: flex; align-items: center; gap: 8px; }
+.ask-row input { flex: 1; min-width: 0; padding: 6px 0; border: 0; background: transparent; box-shadow: none; outline: none; }
+.ask-send {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+details { color: var(--muted); font-size: 0.8125rem; margin-top: 6px; }
+details summary { width: fit-content; cursor: pointer; }
+details summary:hover { color: var(--text); }
+details ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* 動作按鈕（圍棋的虛手、撲克的跟注等）固定在畫面下緣：視窗比畫面矮時不用捲動就按得到 */
+#game-actions:not(:empty) {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 10px 0;
+  background: var(--bg);
+}
+/* 復盤時按鈕都不能按，不必固定在下緣，免得蓋住 ◀ ▶ */
+#game-actions:not(:has(button:enabled)) { position: static; }
+
+/* 撲克：棄牌紅、跟注或過牌藍（使用者要求）；加注金額另起一排 */
+#game-actions button.fold { background: #c5221f; border-color: #c5221f; color: #ffffff; font-weight: 600; }
+#game-actions button.fold:hover:not(:disabled) { background: #a51c19; border-color: #a51c19; }
+#game-actions button.call { background: #1a73e8; border-color: #1a73e8; color: #ffffff; font-weight: 600; }
+#game-actions button.call:hover:not(:disabled) { background: #1559b8; border-color: #1559b8; }
+#game-actions button.leave { margin-left: auto; } /* 撲克的離場放在最右邊，免得誤按 */
+.raise-sizes {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.raise-amount {
+  width: 6em;
+}
+
+/* 問題檢查的分類：關鍵時刻、小失誤、建議、做得好；左邊的色條標出級別 */
+.moment-group { margin-top: 16px; }
+.moment-group:first-child { margin-top: 4px; }
+.moment-group h3 { margin: 0; font-size: 0.9375rem; }
+.moment-group > .muted { margin: 0 0 8px; }
+.moment-group.overall h3 { margin-bottom: 8px; color: var(--text); }
+.moment-group.key h3 { color: var(--warn); }
+.moment-group.minor h3 { color: var(--minor); }
+.moment-group.suggest h3 { color: var(--coord); }
+.moment-group.good h3 { color: var(--accent); }
+.moment-group.key .entries > li { border-left: 3px solid var(--warn); }
+.moment-group.minor .entries > li { border-left: 3px solid var(--minor); }
+.moment-group.suggest .entries > li { border-left: 3px solid var(--coord); }
+.moment-group.good .entries > li { border-left: 3px solid var(--accent); }
+.moment-group.overall .entries > li { background: var(--panel-2); }
+
+/* 規則面板：內容比較長，加寬並可捲動 */
+.popover.rules { width: min(460px, calc(100vw - 32px)); font-size: 0.875rem; }
+.popover.rules h2 { margin: 0 0 4px; font-size: 1.0625rem; }
+.popover.rules h3 { margin: 14px 0 4px; font-size: 0.9375rem; color: var(--accent); }
+.popover.rules ul { margin: 0; padding-left: 20px; }
+.popover.rules li { margin-bottom: 4px; }
+
+/* 參考表（撲克的起手牌勝率表） */
+.popover.reference { width: min(380px, calc(100vw - 32px)); font-size: 0.875rem; }
+.popover.reference h2 { margin: 0 0 4px; font-size: 1.0625rem; }
+.popover.reference table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.popover.reference th, .popover.reference td { padding: 3px 8px; text-align: right; border-bottom: 1px solid var(--border); }
+.popover.reference th:first-child, .popover.reference td:first-child { text-align: left; }
+.popover.reference thead th { position: sticky; top: -14px; background: var(--panel); }
+.popover.reference tr.mine td { background: var(--active); font-weight: 700; }
+
+/* 真人對戰（2026-11-05）：邀請朋友的房間密碼與連結、撲克的真人座位選擇 */
+.invite { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: var(--radius);
+  background: var(--accent-soft); }
+.invite p { margin: 0 0 8px; }
+.room-code { font-size: 1.3rem; letter-spacing: 0.15em; color: var(--accent); }
+.invite-link { display: flex; gap: 8px; }
+.invite-link input { flex: 1; min-width: 0; }
+.invite-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.invite-actions:not(:has(button:not([hidden]))) { display: none; }
+.invite-qr { margin: 10px 0 0; text-align: center; }
+/* QR 碼固定白底（svg 自己畫），深色模式不跟著變，手機才掃得到 */
+.invite-qr-code { display: block; width: min(220px, 100%); margin: 0 auto; padding: 0; border: 0; background: none;
+  line-height: 0; cursor: zoom-in; }
+.invite-qr-code svg, .qr-dialog-code svg { width: 100%; height: auto; border-radius: 6px; }
+/* 放大的 QR 碼：佔滿螢幕較短的一邊，點任何地方關閉 */
+.qr-dialog { width: min(92vw, 80vh, 560px); padding: 16px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--panel); color: var(--text); box-shadow: var(--shadow); text-align: center; cursor: zoom-out; }
+.qr-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.qr-dialog:focus-visible { outline: none; } /* 打開時焦點在對話框本身，裡面沒有可操作的東西，不畫外框 */
+.qr-dialog-code { line-height: 0; }
+.qr-dialog p { margin: 10px 0 0; }
+.invite-qr figcaption { margin-top: 6px; font-size: 0.9rem; }
+.human-seats { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 0; }
+.human-seats legend { font-weight: 600; padding: 0 4px; }
+#human-seat-boxes { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.opponent-signs { margin-top: 8px; font-size: 0.92rem; }
+.opponent-signs > li { cursor: pointer; }
+/* 房主按開始、倒數、房間聊天室（2026-11-13） */
+.room-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px; padding: 12px 14px;
+  border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft); }
+.room-start p { margin: 0; flex: 1 1 220px; }
+.countdown { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none;
+  font-size: clamp(5rem, 22vw, 11rem); font-weight: 800; color: var(--accent); text-shadow: 0 2px 16px var(--bg); }
+.countdown[hidden] { display: none; }
+.chat-toggle { position: relative; font-weight: 600; }
+.chat { position: fixed; right: 20px; bottom: 20px; z-index: 41; display: flex; flex-direction: column;
+  width: min(360px, calc(100vw - 24px)); height: min(460px, calc(100vh - 120px)); padding: 12px 14px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.chat[hidden] { display: none; }
+.chat-head { display: flex; align-items: center; justify-content: space-between; }
+.chat > .muted { margin: 4px 0 8px; font-size: 0.85rem; }
+.chat-log { flex: 1; min-height: 0; overflow-y: auto; margin: 0 0 8px; padding: 0; list-style: none;
+  display: flex; flex-direction: column; gap: 6px; }
+.chat-log li { max-width: 85%; align-self: flex-start; padding: 6px 10px; border-radius: 10px; background: var(--tag-bg);
+  overflow-wrap: anywhere; }
+.chat-log li.mine { align-self: flex-end; background: var(--accent-soft); }
+.chat-log .chat-meta { display: block; font-size: 0.78rem; color: var(--muted); }
+.chat-log .chat-empty { align-self: stretch; max-width: none; background: none; color: var(--muted); text-align: center; }
+.chat-form { display: flex; gap: 8px; }
+.chat-form input { flex: 1; min-width: 0; }
+@media (max-width: 640px) {
+  .chat { right: 12px; bottom: 12px; height: min(420px, calc(100vh - 80px)); }
+}
+.row-meta .room-status { color: var(--accent); font-weight: 600; }
+/* 房間的對局玩家與房間成員（2026-11-13 的玩家列表，2026-11-18 依使用者要求拆成兩塊） */
+.room-card { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--panel); }
+.room-card[hidden] { display: none; }
+.room-card-title { margin: 0 0 10px; font-size: 0.95rem; font-weight: 700; }
+.room-card-title .muted { margin-left: 4px; font-size: 0.85rem; font-weight: 400; }
+/* 對局玩家：一個座位一格 */
+.room-seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin: 0; padding: 0;
+  list-style: none; }
+.room-seats li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 12px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--raised); }
+.room-seats li.empty { border-style: dashed; background: transparent; color: var(--muted); }
+.room-seats li.turn { border-color: var(--accent); background: var(--accent-soft); }
+.room-seats li.turn .badge { background: var(--raised); }
+.room-seats .seat-name { color: var(--muted); font-size: 0.8rem; font-weight: 600; }
+.room-seats .seat-who { font-weight: 700; overflow-wrap: anywhere; }
+.room-table { margin-top: 10px; font-size: 0.88rem; overflow-wrap: anywhere; }
+.room-table[hidden] { display: none; }
+.room-table .table-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+/* 房間成員：一個人一列，左邊是名字和他在哪裡，右邊是房主的管理 */
+.room-members { margin: 0; padding: 0; list-style: none; }
+.room-members li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 0;
+  border-top: 1px solid var(--border); }
+.room-members li:first-child { padding-top: 0; border-top: none; }
+.room-members .member-name { font-weight: 600; overflow-wrap: anywhere; }
+.room-members .member-role { color: var(--muted); font-size: 0.85rem; }
+.room-members .member-actions { margin-left: auto; }
+.room-card .badges { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.room-card .badge { padding: 0 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  font-size: 0.75rem; font-weight: 600; line-height: 1.6; }
+.room-card .seat-actions, .room-card .member-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.room-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; padding-top: 10px;
+  border-top: 1px solid var(--border); }
+.room-footer[hidden] { display: none; }
+/* 房間大廳的操作（2026-11-15）：小按鈕與「換到…」選單 */
+.room-card .room-action { padding: 2px 8px; font-size: 0.82rem; border-radius: 999px; }
+.room-card .room-action.danger:hover:not(:disabled) { border-color: var(--warn); color: var(--warn); }
+/* 撲克的座位清單（2026-12-01，board.js::renderSeats）：手機上牌桌縮成一半、座位字太小，完整資訊列在牌桌下方；640px 以上不顯示 */
+.board-info { display: none; margin: 10px 0 0; padding: 0; list-style: none; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--panel); overflow: hidden; }
+.board-info li { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; grid-template-areas: "no name cards" "no status chips";
+  gap: 0 8px; padding: 6px 12px; border-top: 1px solid var(--border); font-size: 0.875rem; }
+.board-info li:first-child { border-top: none; }
+.board-info .seat-no { grid-area: no; align-self: center; color: var(--muted); font-weight: 700; }
+/* 名字和底牌在第一行、狀態和籌碼在第二行（2026-12-02）：多數座位沒有亮牌，名字幾乎獨佔一行，清單窄也不會被拆成「機器／人」 */
+.board-info .seat-name { grid-area: name; font-weight: 600; overflow-wrap: anywhere; }
+.board-info .seat-chips { grid-area: chips; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.board-info .seat-status { grid-area: status; color: var(--muted); font-size: 0.8125rem; }
+.board-info .seat-cards { grid-area: cards; text-align: right; font-weight: 700; white-space: nowrap; }
+.board-info .seat-cards .red { color: var(--warn); }
+.board-info li.turn { background: var(--active); }
+.board-info li.me .seat-name { color: var(--accent); }
+.board-info li.folded, .board-info li.empty { opacity: 0.55; }
+.board-info li.won .seat-status { color: var(--minor); font-weight: 700; }
+.board-info:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+
+/* 牌桌橫向延伸，保留固定寬度給右邊的教練或房間。 */
+.app[data-game="holdem"]:not(.in-lobby) {
+  --board-max: clamp(440px, (100dvh - 20rem) * 1.185, 960px);
+}
+.app:has(.wide-table):not(.in-lobby) { --board-max: clamp(480px, (100dvh - 20rem) * 1.6, 1140px); }
+.app[data-game="holdem"] #game-actions:not(:empty) {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  gap: 10px;
+}
+.app[data-game="holdem"] #game-actions > button { flex: 1 1 auto; min-height: 48px; font-weight: 700; }
+#game-actions .raise { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.raise-sizes { gap: 8px; }
+.raise-sizes button { flex: 1 1 auto; padding-inline: 10px; }
+.raise-sizes .raise-amount { flex: 1 0 5.5em; min-height: 44px; }
+.board-info li.turn { box-shadow: inset 4px 0 var(--accent); }
+@media (min-width: 1500px) {
+  .app:has(.board-info:not([hidden])):not(.in-lobby) {
+    --side: 360px;
+    grid-template-columns: 280px minmax(0, var(--board-max)) var(--side);
+    grid-template-areas: "notices notices notices" "seats board side";
+    column-gap: 20px;
+  }
+  .side-info .board-info { margin: 0; grid-template-columns: 1fr; }
+}
+
+@media (max-width: 880px) {
+  .app:not(.in-lobby) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "notices" "board" "side" "seats";
+    grid-template-rows: auto auto auto auto;
+  }
+  .app { padding: 12px 18px 20px; }
+  .app .room-panel { margin-top: 10px; }
+  .app .coach, .app:has(> .notices > :not([hidden])) .coach {
+    position: fixed;
+    inset: auto 0 0;
+    height: min(55dvh, 560px);
+    max-height: calc(100dvh - 70px);
+    z-index: 24;
+    border-radius: 20px 20px 0 0;
+    padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+    box-shadow: 0 -14px 48px #0004;
+  }
+  .coach .coach-head { margin: 0; }
+  .coach .footnote { display: none; }
+  .coach .tabs { margin: 0; }
+  .coach .ask-panel { overflow-y: auto; }
+  .coach .ask-panel .answers { min-height: 80px; }
+  .coach .ask-panel .answers:empty { display: none; }
+  .coach .ask-panel .ask-welcome { padding: 6px 0; }
+  .coach .ask-panel .ask-welcome .muted, .coach .ask-spark { display: none; }
+  .app .coach:has(#tab-ask:not([hidden])) { height: min(78dvh, 620px); }
+  .app .coach .ask-hello { font-size: 1rem; }
+  .app .coach .ask-context { font-size: .75rem; }
+  .quick-questions { display: flex; flex-wrap: nowrap; overflow-x: auto; }
+  .quick-questions button { flex-shrink: 0; }
+  .app:not(.in-lobby) .room-panel { width: 100%; max-width: var(--board-max); justify-self: center; }
+  .app .board-area #game-actions { position: static; }
+  .play-bar { gap: 6px; padding: 8px 12px; }
+  .play-bar .actions { gap: 4px; }
+  .play-bar .actions > button, .play-bar .menu > button { padding: 6px 10px; }
+  .play-bar .actions .popover { right: 12px; left: auto; }
+}
+@media (max-width: 640px) {
+  .app { padding-inline: 12px; }
+  .play-bar .crumbs, .play-bar .crumbs .brand { font-size: 16px; gap: 4px; }
+  .play-bar .brand-mark, .play-bar #more-toggle span, .play-bar .coach-toggle .icon { display: none; }
+  .play-bar .actions .popover, .play-bar .actions .settings { width: auto; left: 12px; right: 12px; }
+  .play-bar .actions .more-actions { left: auto; width: min(250px, calc(100vw - 24px)); }
+  .play-bar .actions > button, .play-bar .menu > button { min-width: 44px; padding-inline: 6px; font-size: 14px; }
+  .play-bar .badge { margin-left: 0; min-width: 1.25em; padding: 0 3px; }
+  .play-bar .status { flex-basis: 100%; border-radius: 10px; }
+  .play-bar .actions #start-review { border: 0; padding-inline: 4px; background: transparent; color: var(--accent); }
+  .app .game-status { min-height: 44px; font-size: .88rem; padding: 8px 10px; margin-bottom: 10px; }
+  .app .board-area { max-width: 100%; }
+  .app .board-area > canvas { width: calc(100% + 12px); margin-inline: -6px; }
+  .app .room-heading { gap: 10px; flex-wrap: wrap; }
+  .app .room-heading img { width: 64px; height: 52px; }
+  .app .room-heading h2 { font-size: 1.1rem; }
+  .app .room-heading span { font-size: .78rem; }
+  .app .room-heading #room-options { padding-inline: 9px; font-size: .83rem; }
+  .room-panel .room-card { padding: 12px; }
+  .room-panel .room-start p { flex-basis: 140px; }
+  .app .place-confirm { padding: 6px; gap: 6px; font-size: .875rem; }
+  .app .place-confirm button { min-width: 64px; padding-inline: 10px; }
+  .app .place-confirm .primary { min-width: 84px; }
+  .app .review-nav span { font-size: .8rem; }
+  .app .timeline input { height: 44px; }
+  .app[data-game="holdem"] #game-actions:not(:empty) { gap: 6px; padding: 8px; }
+  .app[data-game="holdem"] #game-actions button { padding-inline: 9px; font-size: .85rem; }
+}
+@media (max-width: 460px) {
+  .play-bar { padding-inline: 7px; gap: 4px; }
+  .play-bar .actions { gap: 2px; }
+  .play-bar .crumbs .brand-text, .play-bar .crumb-sep { display: none; }
+  .play-bar .crumbs .brand-mark { display: inline-block; width: 23px; height: 22px; }
+  .play-bar .crumbs .brand { min-width: 30px; min-height: 44px; }
+  .play-bar .coach-toggle { position: relative; }
+  .play-bar :is(.coach-toggle, .chat-toggle) .badge { position: absolute; right: -3px; top: -7px; }
+  .play-bar .account-menu > summary { padding: 1px; }
+}
+@media (max-width: 365px) {
+  .play-bar .coach-label { display: none; }
+  .play-bar .coach-toggle .icon { display: inline-block; }
+  .play-bar { padding-inline: 4px; gap: 2px; }
+  .play-bar .crumbs { font-size: 14px; gap: 3px; }
+  .play-bar .crumbs .brand { min-width: 25px; }
+  .play-bar .actions { gap: 0; }
+  .play-bar .account-bar { gap: 0; }
+  .play-bar .actions > button, .play-bar .menu > button { padding-inline: 3px; }
+  .app .review-nav span { font-size: 13px; }
+  .app .room-heading img { display: none; }
+}
+
+.room-panel .room-heading { order: -2; }
+.room-panel .room-seats li { align-content: center; }
+.room-panel .room-card .seat-actions { margin-left: auto; flex: 0 1 auto; }
+.room-panel .room-card .room-action { min-width: 44px; }
+.room-panel #room-members summary .muted { float: none; }
+.app .room-panel .room-footer { justify-content: flex-start; flex-wrap: wrap; }
+@media (max-width: 880px) {
+  .app .room-seats li { padding: 8px 10px; }
+  .room-panel .room-card .room-action { font-size: .78rem; padding-inline: 8px; }
+  .app.in-lobby .room-panel { margin-top: 0; }
+  .app .coach .ask-box { padding-block: 6px; }
+}
+
+.settings-title { position: sticky; top: -20px; z-index: 1; background: var(--panel); padding-block: 6px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.settings-title #settings-title { margin: 0; }
+#settings-done { border: none; color: var(--accent); font-weight: 600; }
+#review-slider { touch-action: pan-y; }
+.app.is-review .review-nav { position: sticky; bottom: 6px; z-index: 5; }
+@media (max-width: 880px) {
+  .play-bar .chat-toggle { position: relative; }
+  .play-bar .chat-toggle .badge { position: absolute; top: -6px; right: -4px; }
+  .app.is-review .review-nav { position: static; }
+}
+
+@media (max-width: 365px) {
+  .play-bar:has(.chat-toggle:not([hidden])) .crumbs .game-heading { display: none; }
+  .play-bar .account-menu > summary { min-width: 44px; }
+
+}
+@media (max-height: 500px) and (max-width: 880px) {
+  .app .coach, .app:has(> .notices > :not([hidden])) .coach { height: calc(100dvh - 66px); }
+  .coach .ask-welcome { display: none; }
+}

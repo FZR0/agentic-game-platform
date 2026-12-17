@@ -7,7 +7,7 @@
   <link rel="icon" href="data:,">
   {% include "arena/_theme.html" %}
   <link rel="stylesheet" href="{% static 'arena/style.css' %}?v={{ asset_version }}">
-  {% include "arena/_fonts.html" %}
+  <link rel="stylesheet" href="{% static 'arena/lobby.css' %}?v={{ asset_version }}">
 </head>
 <body>
   <header class="topbar site-bar">
@@ -51,5 +51,6 @@
   </script>
   {% include "arena/_settings_dialog.html" %}
   <script src="{% static 'arena/prefs.js' %}?v={{ asset_version }}"></script>
+  <script src="{% static 'arena/lobby.js' %}?v={{ asset_version }}" defer></script>
 </body>
 </html>

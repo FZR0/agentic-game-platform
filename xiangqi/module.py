@@ -475,7 +475,7 @@ play_move 的 reason 用繁體中文一句話說明，只能提到工具結果�
             points.append((ESTIMATE, f"差距約 {pawns(loss)}，不算失誤；{best_text}是 Pikafish 比較推薦的走法。"))
         else:  # 兩邊的後續，說明才講得出差在哪裡（2026-11-19）
             points += self._after_point(state, action, mine) + self._after_point(state, best["move"], best)
-        title = f"建議：Pikafish 推薦{best_text}" if level == "suggest" else f"損失約 {pawns(loss)}"
+        title = f"建議：Pikafish 推薦 {best_text}" if level == "suggest" else f"損失約 {pawns(loss)}"
         return self._moment(t, action, best["move"], level, "建議" if level == "suggest" else "局面損失", title,
                             points + rule_points, loss=loss)
 

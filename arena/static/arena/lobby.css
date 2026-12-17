@@ -1,0 +1,239 @@
+/* 大廳、紀錄及帳號頁共用 style.css 的主題。 */
+.lobby-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin: 0 0 18px;
+}
+
+.lobby-top .page-title { margin: 0; }
+.lobby-mode[hidden], [data-heading][hidden] { display: none !important; }
+
+.mode-switch {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--panel-2);
+}
+
+.mode-tab {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  padding: 0 16px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.mode-tab[aria-current="page"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.lobby-games {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(8px, 1.4vw, 16px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lobby-games .game-card {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--panel);
+  transition: transform .18s ease, border-color .18s ease;
+}
+
+.lobby-games .game-card-main {
+  display: block;
+  height: 100%;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.lobby-games .game-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.lobby-games .game-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  position: relative;
+  padding: 13px 16px 16px;
+}
+
+.lobby-games .game-body::after {
+  content: "";
+  position: absolute;
+  top: 1.25rem;
+  right: 16px;
+  width: 9px;
+  height: 9px;
+  border-top: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+  transform: rotate(45deg);
+}
+
+.lobby-games .game-name {
+  font-size: clamp(.92rem, 1.5vw, 1.13rem);
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.lobby-games .game-action {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: .8rem;
+}
+
+.multiplayer-games .preferred-game {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.multiplayer-games .preferred-game::after {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--on-accent);
+  content: "常用";
+  font-size: .72rem;
+  font-weight: 800;
+  pointer-events: none;
+}
+
+.home-room-preview,
+.room-code-form { margin-top: 24px; }
+
+.resume-section { margin-top: 28px; }
+
+.resume-section .section-head { align-items: center; }
+.resume-section .unfinished-list > .game-row:first-child {
+  background: linear-gradient(110deg, var(--panel-2), var(--panel));
+  border-inline-start: 4px solid var(--accent);
+  padding-block: 18px;
+}
+.lobby-mode { scroll-margin-top: 210px; }
+.lobby-games .game-card:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.recent-heading { margin-top: 22px; }
+.room-code-form .section-title { margin-top: 0; }
+
+.history-stats {
+  margin: 20px 0;
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.history-stats .section-title { margin: 0 0 12px; }
+.history-stats .stats { margin: 0; }
+.guide-section, .filters, .join-buttons, .room-join { min-width: 0; }
+.guide-head { align-items: center; gap: 16px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.guide-head .button, .room-join button, .join-buttons button { min-height: 44px; }
+.guide-title { min-width: 0; }
+.guide-section { scroll-margin-top: 80px; }
+.join-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.filters { display: grid; gap: 9px; }
+.room-list .game-row { align-items: center; }
+.room-list .row-actions { max-width: 100%; }
+.room-join { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.room-join input { min-height: 44px; max-width: 150px; }
+
+.auth-card {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: clamp(20px, 4vw, 34px);
+  background: var(--panel);
+  box-shadow: 0 18px 50px #0002;
+}
+
+.auth-card .page-title { margin-top: 0; }
+.auth-card .account-form { gap: 14px; }
+.auth-card .button { min-height: 46px; }
+.guest-form { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 20px; }
+
+@media (hover: hover) {
+  .lobby-games .game-card:hover { transform: translateY(-3px); border-color: var(--accent); }
+}
+
+@media (max-width: 900px) {
+  .lobby-games .game-body { padding: 10px; }
+  .lobby-games .game-body::after { display: none; }
+}
+
+@media (max-width: 640px) {
+  .lobby-top { gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  .lobby-top .page-title { font-size: 1.35rem; }
+  .mode-switch { gap: 2px; padding: 3px; }
+  .mode-tab { min-height: 44px; padding: 0 8px; font-size: .82rem; }
+  .lobby-games { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .lobby-games .game-art { aspect-ratio: 1.62; }
+  .lobby-games .game-card:last-child { grid-column: 1 / -1; }
+  .lobby-games .game-card:last-child .game-card-main { display: grid; grid-template-columns: 44% 1fr; align-items: center; }
+  .lobby-games .game-card:last-child .game-art { height: 100%; aspect-ratio: 2.1; }
+  .lobby-games .game-body { padding: 9px 12px; }
+  .lobby-games .game-name { font-size: .93rem; }
+  .lobby-games .game-action { font-size: .72rem; }
+  .resume-section { margin-top: 20px; }
+  .room-list .game-row { align-items: stretch; }
+  .room-list .row-actions, .room-join { width: 100%; }
+  .room-join input { flex: 1; max-width: none; min-width: 120px; }
+  .guide-head { align-items: flex-start; flex-wrap: wrap; }
+  .guide-head .button { margin-left: auto; }
+  .auth-card { padding: 20px 16px; }
+}
+
+
+@media (max-width: 520px) {
+  .mode-switch { width: 100%; }
+  .mode-tab { flex: 1; }
+  .room-list .row-actions .room-join button { width: auto; flex: 1; }
+  .room-list .room-join input { flex-basis: 100%; }
+}
+
+@media (min-width: 641px) and (max-width: 900px) {
+  .site-bar .brand-text, .site-bar .account-name { display: none; }
+  .site-nav a { padding-inline: 10px; }
+  .lobby-games .game-name { font-size: .87rem; }
+  .room-list .row-actions { grid-column: 1 / -1; }
+}
+
+
+@media (max-width: 480px) {
+  .site-bar { gap: 4px; padding-inline: 8px; }
+  .site-bar .site-nav a { font-size: 14px; padding-inline: 6px; }
+  .site-bar .account-menu > summary { min-height: 44px; }
+  .stat-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .stat-icon { display: none; }
+  .stat-name { grid-column: 1; }
+  .stat-counts, .stat-empty { grid-column: 1; grid-row: 2; justify-self: start; }
+  .stat-bar { grid-column: 1 / -1; grid-row: 3; }
+  .stat-rate { grid-column: 2; }
+  .row-actions { flex-wrap: wrap; }
+  .game-row .row-meta { overflow-wrap: anywhere; }
+}
+@media (max-width: 360px) {
+  .site-bar .site-nav a { padding-inline: 5px; }
+  .lobby-games .game-body { padding: 7px 10px; }
+  .lobby-games .game-art { aspect-ratio: 1.85; }
+}

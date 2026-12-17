@@ -6,6 +6,7 @@
 import json
 
 from django.contrib import messages
+from django.db import Error
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -52,6 +53,7 @@ def _agent_options(data, module):
     return config["name"], steps
 
 
+@operations.retry_deadlock
 def _game(request, module, game_id, watch=False):
     """這位使用者看得到的對局（自己的；舊對局只給管理員），別人的一律當成不存在。
     watch：也包括觀戰中的對局（只有打開對局用；觀戰的人不能下棋、不能用 AI 教練）。"""
@@ -59,6 +61,7 @@ def _game(request, module, game_id, watch=False):
     return get_object_or_404(found, pk=game_id, game_type=module.key)
 
 
+@operations.retry_deadlock
 def _with_user(request, ctx):
     """請求的帳號，以及他在這盤坐的座位（真人對戰時每個人的畫面、復盤都從自己的座位看）。"""
     ctx = {**ctx, "user": request.user}
@@ -73,6 +76,10 @@ def _json(request, kind, ctx):
         data, handled = orchestrator.handle(kind, _with_user(request, ctx))
     except ValueError as exc:
         return _error(exc)
+    except Error as exc:
+        if not operations.is_deadlock(exc):
+            raise
+        return JsonResponse({"error": "暫時無法取得最新狀態，操作可能已完成，請重新整理確認，請勿重複送出。"}, status=503)
     # ai_problem：AI 伺服器目前的問題（health，2026-10-30），沒有問題時是 None，畫面據此顯示或收起說明
     return JsonResponse({**data, "handled": handled, "ai_problem": health.current()})
 
@@ -218,20 +225,70 @@ def api_games(request, game_key):
         mode = data.get("mode") or "ai"
         if mode not in Game.MODES:
             raise ValueError("對手只能是 AI 或真人")
+        locked = data.get("locked", False)
+        if not isinstance(locked, bool) or (locked and mode != "pvp"):
+            raise ValueError("只有真人房間可以上鎖，請指定是否上鎖")
         if mode == "ai" and settings.get("humans"):  # 撲克自選的真人座位只用在真人對戰
             raise ValueError("和 AI 對戰時只有你一位真人；要和朋友一起玩請選真人對戰")
         model, steps = _agent_options(data, module)
     except (ValueError, KeyError, TypeError) as exc:
         return _error(exc)
-    return _json(request, "new_game", {"module": module, "params": {"game": module.key, "seat": seat, "settings": settings,
-                                                                    "mode": mode, "model": model, "steps": steps}})
+    params = {"game": module.key, "seat": seat, "settings": settings, "mode": mode, "model": model, "steps": steps}
+    return _json(request, "new_game", {"module": module, "locked": locked, "params": params})
 
 
 @require_GET
 def api_game_detail(request, game_key, game_id):
     module = _module(game_key)
     game = _game(request, module, game_id, watch=True)
-    return _json(request, "detail", {"module": module, "game": game, "params": {"game_id": game.id}})
+    return _json(request, "detail", {"module": module, "game": game, "live": request.GET.get("live") == "1",
+                                     "params": {"game_id": game.id}})
+
+
+@operations.retry_deadlock
+def _can_resume(game, user):
+    return not game.pvp or (game.in_room(user) and
+                            (game.owner_id == user.id or game.seat_of(user) is not None))
+
+
+@require_POST
+def api_resume_ai(request, game_key, game_id):
+    """重啟後只允許原對局玩家或房主接續指定進度的 AI 回合。"""
+    module = _module(game_key)
+    game = _game(request, module, game_id, watch=True)
+    try:
+        if not _can_resume(game, request.user):
+            raise ValueError("只有在場玩家或房主能接續對局")
+        data = _read_json(request)
+        model, steps = _agent_options(data, module)
+        expected = int(data["count"])
+    except (KeyError, TypeError, ValueError) as exc:
+        return _error(exc)
+    if expected != len(game.actions) or game.finished:
+        return JsonResponse({"resumed": False, "refresh": True})
+    active = operations.ai_active(game.pk)
+    if not game.started and game.started_at is not None:
+        return JsonResponse({"resumed": False, "active": active, "retry_after": min(3, max(1, game.starts_in()))})
+    if not game.started:
+        return JsonResponse({"resumed": False, "active": active})
+    with operations.claim_ai(game.pk) as claimed:
+        if not claimed:
+            return JsonResponse({"resumed": False, "active": True})
+        # 取得執行權前可能已有人完成回合或離開房間。
+        game = _game(request, module, game_id, watch=True)
+        if game.game_type != module.key or expected != len(game.actions) or game.finished:
+            return JsonResponse({"resumed": False, "refresh": True})
+        if not _can_resume(game, request.user):
+            return _error(ValueError("只有在場玩家或房主能接續對局"))
+        if not game.started:
+            return JsonResponse({"resumed": False, "active": False,
+                                 **({"retry_after": min(3, max(1, game.starts_in()))}
+                                    if game.started_at is not None else {})})
+        response = _json(request, "resume_ai", {"game": game, "module": module,
+                          "params": {"game_id": game.id, "count": expected, "model": model, "steps": steps}})
+    if game.pvp and response.status_code == 200:
+        realtime.notify(game)
+    return response
 
 
 @require_POST
@@ -443,13 +500,16 @@ def api_game_move(request, game_key, game_id):
             raise ValueError("這盤棋已經結束")
         data = _read_json(request)
         model, steps = _agent_options(data, module)
+        if "count" in data and int(data["count"]) != len(game.actions):
+            raise ValueError("局面已更新，請確認最新局面後再行動")
         action = module.normalize(data["action"])
         if action is None:
             raise ValueError(f"行動格式不對：{data['action']}")
     except (ValueError, KeyError, TypeError) as exc:
         return _error(exc)
-    response = _json(request, "move", {"module": module, "game": game,
-                                       "params": {"game_id": game.id, "action": action, "model": model, "steps": steps}})
+    with operations.ai_in_flight(game.pk):
+        response = _json(request, "move", {"module": module, "game": game,
+                                           "params": {"game_id": game.id, "action": action, "model": model, "steps": steps}})
     if game.pvp and response.status_code == 200:
         realtime.notify(game)  # 同一盤的其他真人馬上看到這一步（WebSocket）
     return response
@@ -485,6 +545,16 @@ def api_game_review(request, game_key, game_id):
         operations.coach_allowed(game)  # 真人對戰進行中不能復盤：先擋下，不必呼叫 AI 助理
     except ValueError as exc:
         return _error(exc)
+    from . import review_jobs
+    ctx = _with_user(request, {"module": module, "game": game, "params": {"game_id": game.id}})
+    if "job" in request.GET:
+        return JsonResponse(review_jobs.poll(request.GET["job"], ctx))
+    if request.GET.get("background") == "1" and len(game.actions) >= review_jobs.threshold(module.key):
+        try:
+            token = review_jobs.start(ctx)
+        except ValueError as exc:
+            return _error(exc)
+        return JsonResponse({"status": "queued", "job": token}, status=202)
     return _json(request, "review", {"module": module, "game": game, "params": {"game_id": game.id}})
 
 

@@ -8,6 +8,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from .db_retry import retry_deadlock
+
 USER_MODEL = settings.AUTH_USER_MODEL  # Game 有一個欄位叫 settings，類別裡面不能直接用 settings.AUTH_USER_MODEL
 
 
@@ -66,6 +68,11 @@ class Game(models.Model):
     def pvp(self):
         return self.mode == "pvp"
 
+    def player_rows(self):
+        if "players" in getattr(self, "_prefetched_objects_cache", {}):
+            return self.players.all()
+        return self.players.select_related("user__profile")
+
     def human_seats(self):
         """真人坐的座位；其他座位由 AI 行動（真人對戰裡房主請 AI 坐的座位也是，2026-11-18）。"""
         if self.pvp:
@@ -84,6 +91,8 @@ class Game(models.Model):
         player = next((p for p in self.players.all() if p.user_id == user.id), None)
         if player is not None:
             return not player.left
+        if "spectators" in getattr(self, "_prefetched_objects_cache", {}):
+            return any(s.user_id == user.id for s in self.spectators.all())
         return self.spectators.filter(user=user).exists()
 
     @property
@@ -132,20 +141,24 @@ class Game(models.Model):
         return (Game.objects.filter(mode="pvp", room_code=self.room_code, id__gt=self.id).order_by("-id")
                 .values("id", "game_type").first())
 
+    @retry_deadlock
     def summary(self):
-        data = {"id": self.id, "game_type": self.game_type, "human_seat": self.human_seat, "mode": self.mode,
+        data = {"id": self.id, "version": self.updated_at.isoformat(timespec="microseconds"),
+                "game_type": self.game_type, "human_seat": self.human_seat, "mode": self.mode,
                 "settings": self.settings, "winner": self.winner, "draw": self.draw, "ended": self.ended,
                 "action_count": len(self.actions), "created_at": self.created_at.isoformat()}
         if self.pvp:
             # 畫面上的名字都是使用者名稱，不是登入用的帳號（2026-11-20）
             data["players"] = {p.seat: display_name(p.user) if p.user else None
-                               for p in self.players.select_related("user__profile")}
+                               for p in self.player_rows()}
             data["ai_seats"] = [p.seat for p in self.players.all() if p.ai]  # 房主請 AI 坐的座位（2026-11-18）
             # 房主的使用者名稱：房主可能在觀戰（2026-11-18），網頁不能再用 human_seat 認房主
             data["owner"] = display_name(self.owner) if self.owner else None
             # 房間的玩家列表也列出觀戰的人（2026-11-13 使用者要求「房間內要有玩家列表」），依進來的先後
-            data["spectators"] = [display_name(s.user) for s in
-                                  self.spectators.select_related("user__profile").order_by("joined_at", "id")]
+            spectators = getattr(self, "_prefetched_objects_cache", {}).get("spectators")
+            if spectators is None:
+                spectators = self.spectators.select_related("user__profile").order_by("joined_at", "id")
+            data["spectators"] = [display_name(s.user) for s in spectators]
             data["waiting"] = self.waiting
             # 開始前都顯示（2026-11-15）：座位坐滿了，別人還是可以用密碼進來觀戰、等下一盤
             data["room_code"] = self.room_code if self.started_at is None and not self.ended else ""
@@ -220,7 +233,7 @@ class AiNote(models.Model):
     """
 
     game = models.ForeignKey(Game, on_delete=models.CASCADE, related_name="ai_notes")
-    index = models.PositiveSmallIntegerField()  # 這一步在 Game.actions 中的位置，從 0 起算
+    index = models.PositiveIntegerField()  # 這一步在 Game.actions 中的位置，從 0 起算
     seat = models.PositiveSmallIntegerField()  # 哪一個座位的 AI；撲克有多位 AI 時用來區分
     facts = models.JSONField()
     narration = models.JSONField(null=True, blank=True)  # Agent 的查證過程，或語言模型成功改寫後的說明
@@ -251,6 +264,7 @@ class ModelRun(models.Model):
              "req_play_page": "請求：對局頁", "req_end_form": "請求：清單結束對局", "req_models": "請求：模型清單",
              "req_list_games": "請求：對局清單", "req_detail": "請求：打開對局", "req_end": "請求：結束對局",
              "req_review": "請求：復盤", "req_note": "請求：AI 思路說明", "req_narrate": "請求：說明",
+             "req_resume_ai": "請求：接續 AI 回合",
              "req_new_game": "請求：新對局", "req_move": "請求：下棋", "req_ask": "請求：提問",
              "req_join_page": "請求：加入對戰頁", "req_join": "請求：加入對戰",  # 真人對戰（2026-11-05）
              # 房間大廳（2026-11-15）
@@ -265,7 +279,7 @@ class ModelRun(models.Model):
     kind = models.CharField(max_length=20)  # KINDS 的 key
     game_type = models.CharField(max_length=20)
     game = models.ForeignKey(Game, null=True, blank=True, on_delete=models.SET_NULL, related_name="model_runs")
-    index = models.PositiveSmallIntegerField(null=True, blank=True)  # Agent：第幾步（從 0 起算）；提問：問的是第幾步之後
+    index = models.PositiveIntegerField(null=True, blank=True)  # Agent：第幾步（從 0 起算）；提問：問的是第幾步之後
     model = models.CharField(max_length=100)
     server = models.CharField(max_length=100, blank=True)  # Ollama 伺服器的主機；空的＝加這張表之前匯入的舊紀錄，不明
     machine = models.CharField(max_length=100, blank=True)  # 跑網站的電腦：Agent 工具的引擎在這台算，本機 Ollama 也在這台

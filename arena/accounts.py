@@ -131,7 +131,7 @@ class PresenceMiddleware:
 
 def _page_context():
     from .operations import _asset_version  # operations 匯入 models；放在這裡避免啟動時循環匯入
-    return {"asset_version": _asset_version("arena/style.css")}
+    return {"asset_version": _asset_version("arena/style.css", "arena/lobby.css", "arena/prefs.js", "arena/lobby.js")}
 
 
 class SignInView(LoginView):

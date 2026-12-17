@@ -47,11 +47,14 @@ window.GameBoard = (() => {
     const pos = parse(name);
     if (!pos || p === ".") return;
     const [px, py] = toPixel(...pos);
-    const color = isRed(p) ? "#c0392b" : "#1d1d1d";
+    const color = isRed(p) ? "#a32a20" : "#1d1d1d";
     ctx.globalAlpha = alpha;
     ctx.beginPath();
     ctx.arc(px, py, CELL * 0.44, 0, Math.PI * 2);
-    ctx.fillStyle = "#f6e3bf";
+    const face = ctx.createLinearGradient(px, py - CELL / 2, px, py + CELL / 2);
+    face.addColorStop(0, "#fff2d1");
+    face.addColorStop(1, "#edc382");
+    ctx.fillStyle = face;
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.strokeStyle = color;
@@ -120,7 +123,7 @@ window.GameBoard = (() => {
   }
 
   function grid(ctx, canvas) {
-    ctx.fillStyle = "#e3c48f";
+    ctx.fillStyle = "#deb882";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = "#5a3e1b";
     ctx.lineWidth = 1.2;

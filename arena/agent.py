@@ -5,6 +5,7 @@
 模型出錯或仍在次數內沒有決定時，改由引擎代下並記下原因與已做的步驟。
 """
 import json
+import logging
 import time
 
 from . import narrator
@@ -111,7 +112,11 @@ def agent_move(module, state, actions, model=None, steps=None, tools=None):
 def _narration(module, reason, points, done, config, start):
     facts = {"points": as_facts(points)}
     # Agent 自己寫的理由同樣要通過說明檢查：不能提到沒查證過的座標，也不能過度確定
-    key = reason if reason and narrator.check_text(reason, facts, module.coord_re) is None else None
+    problem = narrator.check_text(reason, facts, module.coord_re) if reason else "未提供理由"
+    if problem:
+        # 記錄檢查類別，不寫入底牌、盤面或模型原文。
+        logging.getLogger(__name__).info("AI 落子理由未採用（%s）：%s", module.key, problem.split("：")[0])
+    key = None if problem else reason
     return {"key": key, "text": f"查證過程：{'→'.join(done)}。", "source": "agent",
             "model": config["name"], "label": config["label"],
             "seconds": round(time.perf_counter() - start, 1)}

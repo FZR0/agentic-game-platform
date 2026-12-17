@@ -8,24 +8,40 @@
   <link rel="icon" href="data:,">
   {% include "arena/_theme.html" %}
   <link rel="stylesheet" href="{% static 'arena/style.css' %}?v={{ asset_version }}">
-  {% include "arena/_fonts.html" %}
+  <link rel="stylesheet" href="{% static 'arena/play.css' %}?v={{ asset_version }}">
 </head>
-<body>
+<body class="play-page">
   {% include "arena/_icons.html" %}
   <header class="topbar play-bar">
-    <button id="coach-toggle" class="coach-toggle" aria-expanded="false" aria-controls="coach">
-      <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg> AI 教練 <span id="coach-badge" class="badge" hidden></span>
-    </button>
     <h1 class="crumbs">
-      <a href="{% url 'arena:home' %}" class="brand" title="回到首頁"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">首頁</span></a>
-      <span class="crumb-sep" aria-hidden="true">›</span>{{ module.name }}
+      <a href="{% url 'arena:home' %}" class="brand" title="回到大廳" aria-label="回到大廳"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text">大廳</span></a>
+      <span class="crumb-sep" aria-hidden="true">›</span><span class="game-heading">{{ module.name }}</span>
     </h1>
-    <nav class="actions">
-      <button id="new-game" class="primary">新對局</button>
+    <nav class="actions" aria-label="對局操作">
+      <button id="coach-toggle" class="coach-toggle" aria-label="AI 教練" aria-expanded="false" aria-controls="coach">
+        <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg> <span class="coach-label">AI 教練</span> <span id="coach-badge" class="badge" hidden></span>
+      </button>
+
+      <button id="chat-toggle" class="chat-toggle" type="button" aria-expanded="false" aria-controls="chat" hidden>
+        聊天<span id="chat-badge" class="badge" hidden></span>
+      </button>
       <button id="start-review" disabled data-room-history="{% url 'arena:history' %}">復盤</button>
-      <span class="divider" aria-hidden="true"></span>
+      <button id="retry-review" hidden>重試復盤</button>
       <div class="menu">
-        <button id="rules-toggle" aria-expanded="false" aria-controls="rules-panel">規則</button>
+        <button id="more-toggle" aria-expanded="false" aria-controls="more-panel" aria-label="更多操作">
+          <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg><span> 更多</span>
+        </button>
+        <div id="more-panel" class="popover more-actions" hidden>
+          <button id="new-game">新對局</button>
+          <a class="menu-link" href="{% url 'arena:home' %}">回到大廳</a>
+          <a class="menu-link" href="{% url 'arena:history' %}?game={{ module.key }}">對局紀錄</a>
+          <button id="rules-toggle" aria-expanded="false" aria-controls="rules-panel">規則</button>
+          {% if module.reference %}<button id="reference-toggle" aria-expanded="false" aria-controls="reference-panel">{{ module.reference.label }}</button>{% endif %}
+          <div id="secondary-actions"></div>
+          <button id="end-game" type="button" class="end-button" hidden>結束（不計勝負）</button>
+        </div>
+      </div>
+      <div class="menu panel-anchor">
         <div id="rules-panel" class="popover rules" hidden>
           <h2>{{ module.name }}規則</h2>
           {% for section in module.rules %}
@@ -37,8 +53,7 @@
         </div>
       </div>
       {% with ref=module.reference %}{% if ref %}
-      <div class="menu">
-        <button id="reference-toggle" aria-expanded="false" aria-controls="reference-panel">{{ ref.label }}</button>
+      <div class="menu panel-anchor">
         <div id="reference-panel" class="popover reference" hidden>
           <h2>{{ ref.title }}</h2>
           <p class="muted">{{ ref.note }}</p>
@@ -50,19 +65,29 @@
       </div>
       {% endif %}{% endwith %}
       <div class="menu">
-        <a class="menu-link" href="{% url 'arena:history' %}?game={{ module.key }}">對局紀錄</a>
-      </div>
-      <div class="menu">
         <button id="settings-toggle" aria-expanded="false" aria-controls="settings-panel">設定</button>
         <div id="settings-panel" class="popover settings" hidden>
-          <h2>設定</h2>
+          <div class="settings-title">
+            <h2 id="settings-title">對局設定</h2>
+            <button type="button" id="settings-done">完成</button>
+          </div>
+          {% comment %}房間鎖（2026-11-18）：大家都看得到公開或上鎖；房主可以上鎖（密碼自訂，空白就隨機）、改密碼、解鎖。app.js::renderRoomLock{% endcomment %}
+          <div id="room-lock" class="room-lock" hidden>
+            <p id="room-lock-state" class="muted"></p>
+            <form id="room-lock-form" class="room-lock-form" hidden>
+              <input id="room-lock-password" type="text" maxlength="12" autocomplete="off" spellcheck="false"
+                placeholder="自訂密碼（空白就隨機）" aria-label="房間密碼">
+              <button id="room-lock-apply" type="submit" class="room-action">上鎖</button>
+              <button id="room-unlock" type="button" class="room-action" hidden>解鎖</button>
+            </form>
+          </div>
           {% comment %}房主在房間大廳換遊戲（2026-11-15）：同一個房間、同一組密碼；選項由 app.js 依 CONFIG.games 產生{% endcomment %}
           <label id="room-game-field" hidden>房間的遊戲
             <select id="room-game"></select>
           </label>
           {# 在房間裡但不能改設定（不是房主、或已經開始）：下面的設定是房間的、鎖住，說明由 app.js 填 #}
           <p id="room-settings-note" class="muted" hidden></p>
-          <label>對手
+          <label id="opponent-field">對手
             <select id="opponent">
               <option value="ai">AI</option>
               <option value="pvp">真人（邀請朋友）</option>
@@ -85,7 +110,7 @@
             <legend>朋友坐哪些座位（你固定 1 號位，其他由 AI 坐）</legend>
             <div id="human-seat-boxes"></div>
           </fieldset>
-          <p class="muted">還沒開始下時改了立即生效；對局中改的話，從下一局開始。真人對戰按「新對局」開房間；按「開始」之前改設定，會直接套用到同一個房間。</p>
+          <p class="muted">開局前立即套用，對局中調整則從下一局生效。</p>
           <details class="advanced">
             <summary>進階設定</summary>
             <label>AI 模型
@@ -107,7 +132,7 @@
     <span id="assistant-notice" class="status warn" role="status"{% if not handled.notice or ai_problem %} hidden{% endif %}>{{ handled.notice }}</span>
   </header>
 
-  <div id="app" class="app">
+  <div id="app" class="app" data-game="{{ module.key }}">
     {# 提示列放在 .app 的格線裡、橫跨每一欄，才會和「AI 教練＋棋盤」那一組對齊 #}
     {% include "arena/_notices.html" %}
     <aside id="coach" class="coach" hidden>
@@ -115,25 +140,25 @@
         <strong>AI 教練</strong>
         <button id="coach-close" class="icon-button" aria-label="收起 AI 教練"><svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg></button>
       </div>
-      <div class="tabs" role="tablist">
-        <button role="tab" id="tab-btn-thoughts" data-tab="thoughts" aria-selected="true">對局思路</button>
-        <button role="tab" id="tab-btn-moments" data-tab="moments" aria-selected="false">問題檢查</button>
-        <button role="tab" id="tab-btn-ask" data-tab="ask" aria-selected="false">問 AI</button>
+      <div class="tabs" role="tablist" aria-label="教練功能">
+        <button role="tab" id="tab-btn-thoughts" data-tab="thoughts" aria-controls="tab-thoughts" aria-selected="true">對局思路</button>
+        <button role="tab" id="tab-btn-moments" data-tab="moments" aria-controls="tab-moments" aria-selected="false">問題檢查</button>
+        <button role="tab" id="tab-btn-ask" data-tab="ask" aria-controls="tab-ask" aria-selected="false">問 AI</button>
       </div>
 
-      <section id="tab-thoughts" class="tab-panel" role="tabpanel">
+      <section id="tab-thoughts" aria-labelledby="tab-btn-thoughts" class="tab-panel" role="tabpanel">
         <p id="thoughts-empty" class="muted">AI 每下一手，思路會出現在這裡。復盤時點一則思路，棋盤會跳到那一手。</p>
         <ol id="ai-log" class="entries thoughts"></ol>
       </section>
 
-      <section id="tab-moments" class="tab-panel" role="tabpanel" hidden>
+      <section id="tab-moments" aria-labelledby="tab-btn-moments" class="tab-panel" role="tabpanel" hidden>
         <p id="review-summary" class="muted">對局結束後按上方的「復盤」，會檢查你的每一步，列出關鍵時刻和小失誤。</p>
         <div id="moments"></div>
       </section>
 
       {% comment %}問 AI 改成對話的樣子（2026-11-18 使用者要求參考 Gemini 側欄）：還沒問時中間是問候語，
          問答一問一答排下來，建議問題和輸入框固定在下方，輸入框裡標出正在問哪個局面{% endcomment %}
-      <section id="tab-ask" class="tab-panel ask-panel" role="tabpanel" hidden>
+      <section id="tab-ask" aria-labelledby="tab-btn-ask" class="tab-panel ask-panel" role="tabpanel" hidden>
         <div id="ask-welcome" class="ask-welcome">
           <span class="ask-spark" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg></span>
           <p class="ask-hello">想問這盤棋的什麼？</p>
@@ -158,18 +183,21 @@
       </section>
 
       <p class="muted footnote">
-        AI 每一步都先用電腦查證再決定，「對局思路」就是它查證的過程。
+        點選說明中的藍色座標或牌，可以在畫面上標出位置。
         說明旁的小標籤是根據：依規則確認、算到底確認、電腦估計、依假設計算。
       </p>
     </aside>
 
-    {% comment %}房間面板（2026-12-01 使用者要求整理前端）：邀請、開始、對局玩家、房間成員原本疊在棋盤上方，
-      1280×800 時棋盤被推出畫面。寬螢幕放在左欄（房間頁不顯示 AI 教練，左欄本來是空的），880px 以下排在棋盤上方。
-      各塊的 id 不變，app.js 照舊用 id 切換 hidden。{% endcomment %}
-    <aside id="room-panel" class="room-panel" aria-label="房間">
-      {# 真人對戰等對手加入時：房間密碼與邀請連結 #}
-      <div id="invite" class="invite" hidden>
-        <p>把房間編號 <strong id="room-code" class="room-code"></strong> 或下面的連結傳給朋友，朋友登入後就能加入；房間上鎖時也要給房間密碼。</p>
+    <aside id="room-panel" class="room-panel" aria-label="房間" hidden>
+      <div class="room-heading">
+        <img src="{% static module.icon %}?v={{ asset_version }}" width="86" height="60" alt="">
+        <div><h2>{{ module.name }}</h2><span id="room-caption"></span></div>
+        <button type="button" id="room-options" aria-controls="settings-panel" aria-expanded="false">房間設定</button>
+      </div>
+      <details id="invite" class="invite" hidden>
+        <summary>邀請朋友</summary>
+        <p>房間編號 <strong id="room-code" class="room-code"></strong>。上鎖時請另外告知房間密碼。</p>
+        <p id="local-invite" hidden>這是本機頁面。請先確認啟動視窗的對外網址可用，再將對外網址與房間編號傳給朋友。</p>
         <div class="invite-link"><input id="invite-link" type="text" readonly autocomplete="off" aria-label="邀請連結"><button id="copy-invite" type="button">複製連結</button></div>
         {% comment %}分享與 QR 碼（2026-12-01 使用者要求）：「分享」用手機或系統的分享選單（navigator.share，不支援就不顯示）；
           QR 碼在瀏覽器裡由 vendor/qrcode.js 畫出邀請連結，旁邊的朋友用手機相機掃就能打開。app.js::showInvite{% endcomment %}
@@ -181,7 +209,7 @@
           <button id="invite-qr-code" class="invite-qr-code" type="button" aria-label="放大 QR 碼"></button>
           <figcaption class="muted">用手機相機掃描就能打開邀請連結；點一下放大</figcaption>
         </figure>
-      </div>
+      </details>
       {# 放大的 QR 碼（2026-12-01 使用者要求「點一下放大」）：朋友離螢幕遠一點也掃得到；點任何地方或按 Esc 關閉 #}
       <dialog id="qr-dialog" class="qr-dialog" aria-label="邀請連結的 QR 碼">
         <div id="qr-dialog-code" class="qr-dialog-code"></div>
@@ -191,7 +219,7 @@
       {# 座位都坐滿後由房主按「開始」，倒數三秒才能下（2026-11-13） #}
       <div id="room-start" class="room-start" hidden>
         <p>大家都到齊了。準備好就按「開始」，倒數 3 秒後開始。</p>
-        <button id="start-room" type="button" class="primary">開始</button>
+        <button id="start-room" type="button" class="primary">開始對戰</button>
       </div>
       {% comment %}
         房間的玩家列表（2026-11-13）在 2026-11-18 依使用者要求（「控制面板太亂」）拆成兩塊；app.js::renderRoomPlayers。
@@ -199,34 +227,25 @@
         房間成員：房間裡的每個人，以及房主在開始前可以做的換座位、轉讓房主、請離開。
       {% endcomment %}
       <section id="room-players" class="room-card" aria-labelledby="room-seats-title" hidden>
-        <h3 id="room-seats-title" class="room-card-title">對局玩家 <span id="room-seat-count" class="muted"></span></h3>
+        <h3 id="room-seats-title" class="room-card-title">對局座位 <span id="room-seat-count" class="muted"></span></h3>
         <ul id="room-seats" class="room-seats"></ul>
         <div id="room-table" class="room-table" hidden></div>
       </section>
-      <section id="room-members" class="room-card" aria-labelledby="room-members-title" hidden>
-        <h3 id="room-members-title" class="room-card-title">房間成員 <span id="room-member-count" class="muted"></span></h3>
+      <details id="room-members" class="room-card" hidden>
+        <summary class="room-card-title">房間成員 <span id="room-member-count" class="muted"></span></summary>
         <ul id="room-member-list" class="room-members"></ul>
-        {% comment %}房間鎖（2026-11-18）：大家都看得到公開或上鎖；房主可以上鎖（密碼自訂，空白就隨機）、改密碼、解鎖。app.js::renderRoomLock{% endcomment %}
-        <div id="room-lock" class="room-lock" hidden>
-          <p id="room-lock-state" class="muted"></p>
-          <form id="room-lock-form" class="room-lock-form" hidden>
-            <input id="room-lock-password" type="text" maxlength="12" autocomplete="off" spellcheck="false"
-              placeholder="自訂密碼（空白就隨機）" aria-label="房間密碼">
-            <button id="room-lock-apply" type="submit" class="room-action">上鎖</button>
-            <button id="room-unlock" type="button" class="room-action" hidden>解鎖</button>
-          </form>
-        </div>
-        <div id="room-footer" class="room-footer">
+      </details>
+      <div id="room-footer" class="room-footer">
           {# 房主在按開始前可以關閉房間（2026-11-13） #}
           <button id="close-room" type="button" class="end-button" hidden>關閉房間</button>
           {# 離開房間（2026-11-15）：觀戰的人隨時可以走，坐著的人只在開始前 #}
           <button id="leave-room" type="button" class="end-button" hidden>離開房間</button>
-        </div>
-      </section>
+      </div>
     </aside>
 
     <main class="board-area">
-      <p id="game-status" class="game-status"></p>
+      <p id="connection-status" role="status" class="status warn" hidden>連線中斷，正在重新連線…</p>
+      <p id="game-status" class="game-status" role="status"></p>
       <canvas id="board" width="640" height="640" aria-label="{{ module.name }}棋盤"></canvas>
       {# 先選再確認（2026-12-02）：選好一手時出現在棋盤正下方，手機不用捲就按得到；app.js::chosenNow #}
       <div id="place-confirm" class="place-confirm" role="group" aria-label="確認這一手" hidden>
@@ -235,6 +254,10 @@
         <button id="place-ok" type="button" class="primary">確定</button>
       </div>
       <div id="review-nav" class="review-nav" hidden>
+        <div class="timeline">
+          <input type="range" id="review-slider" aria-label="復盤進度" min="0" max="0" value="0">
+          <div id="review-ticks" aria-hidden="true"></div>
+        </div>
         <button id="nav-first" title="第一手（Home）" aria-label="第一手"><svg class="icon" aria-hidden="true"><use href="#i-chevrons-left"></use></svg></button>
         <button id="nav-prev" title="上一手（←）" aria-label="上一手"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg></button>
         <span id="nav-label"></span>
@@ -246,14 +269,12 @@
         <span class="dot best"></span>引擎建議 <strong id="legend-best"></strong>
       </p>
       <div id="game-actions" class="board-tools"></div>
-      <div class="board-tools">
-        <button id="end-game" type="button" class="end-button" hidden>結束（不計勝負）</button>
+      <div class="board-tools board-options">
         <label{% if not module.numbered %} hidden{% endif %}><input id="show-numbers" type="checkbox"> 顯示手數</label>
-        <span class="muted">說明中的藍色標籤（座標或牌）可滑過或點選，在畫面上標出位置。</span>
+        <button id="coach-preview" hidden aria-controls="coach" aria-label="展開 AI 教練"></button>
       </div>
     </main>
-    {% comment %}座位清單（2026-12-01 手機；2026-12-02 寬螢幕放在牌桌右邊）：遊戲有 GameBoard.renderSeats（撲克）才會填內容並顯示。
-      style.css：640px 以下排在對局區塊下面，1440px 以上是第三欄，中間的寬度不顯示（牌桌上的名牌就看得清楚）{% endcomment %}
+    {# 撲克座位在一般螢幕排於下方，寬螢幕獨立一欄。 #}
     <aside class="side-info" aria-label="座位清單">
       <ol id="board-info" class="board-info" hidden></ol>
     </aside>
@@ -263,9 +284,6 @@
   <div id="countdown" class="countdown" role="status" aria-live="assertive" hidden></div>
 
   {# 真人對戰的房間聊天室（2026-11-13）：開始前大家一起，開始後玩家與觀戰的人各一個 #}
-  <button id="chat-toggle" class="chat-toggle" type="button" aria-expanded="false" aria-controls="chat" hidden>
-    聊天室 <span id="chat-badge" class="badge" hidden></span>
-  </button>
   <section id="chat" class="chat" aria-label="聊天室" hidden>
     <div class="chat-head">
       <strong id="chat-title">聊天室</strong>

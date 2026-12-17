@@ -7,6 +7,8 @@
 import re
 import secrets
 import time
+import threading
+from contextlib import contextmanager
 from collections import Counter
 from datetime import timedelta
 from pathlib import Path
@@ -18,12 +20,17 @@ from django.db.models import Count, Max, Q
 from django.urls import reverse
 from django.utils import timezone
 
-from . import agent, games, narrator
+from . import agent, games, narrator, poker_cache
 from .base import ESTIMATE, RULE
+from .db_retry import is_deadlock, retry_deadlock
 from .models import GUEST_MARK, AiNote, ChatMessage, Game, GamePlayer, GameSpectator, ModelRun, Presence, display_name
 
 MOVE_REF_RE = re.compile(r"第\s*(\d{1,3})\s*[手步](?!牌)")  # 撲克的「第 3 手牌」不是第 3 步
 WHOLE_GAME_RE = re.compile("策略|風格|習慣|整體|整盤|表現|打法|下法")  # 關於整盤的提問（AI 助理沒查完時的備用查法）
+
+
+def _lock_current(game):
+    game.refresh_from_db(from_queryset=Game.objects.select_for_update())
 
 
 def settings_of(game, seat=None):
@@ -33,8 +40,12 @@ def settings_of(game, seat=None):
     if seat is not None:
         settings["viewer"] = seat
     if game.settings.get("table") and game.pk:  # 撲克開放牌桌：畫面上的真人寫使用者名稱（成員代號 → 名稱）
-        settings["names"] = {p.seat: display_name(p.user) for p in game.players.select_related("user__profile") if p.user}
+        settings["names"] = {p.seat: display_name(p.user) for p in game.player_rows() if p.user}
     return settings
+
+
+def replay_game(module, game, actions=None):
+    return poker_cache.replay(module, game.pk, settings_of(game), game.actions if actions is None else actions)
 
 
 def _public(module, state, moves):
@@ -69,9 +80,11 @@ def _ai_turns(module, game, state, model, steps, seat):
 
 def _save_and_hide(module, game, state, moves):
     """存檔後回傳可以送到網頁的 AI 行動（思路已過濾）。"""
-    game.save()
+    game.save(update_fields=["actions", "winner", "draw", "updated_at"])
     for m in moves:
-        AiNote.objects.create(game=game, index=m["index"], seat=m["seat"], facts=m["facts"], narration=m["narration"])
+        # 此時已鎖住並驗證原始步序。若舊版留下未對應行動的筆記，使用本次實際落子資料。
+        AiNote.objects.update_or_create(game=game, index=m["index"], defaults={
+            "seat": m["seat"], "facts": m["facts"], "narration": m["narration"]})
         run = m.pop("run")
         if run:  # 不需要模型的步驟（例如第一手）沒有紀錄
             ModelRun.record("agent", module.key, run, game, m["index"])
@@ -101,7 +114,7 @@ def _frames(module, game, seat):
     for action in game.actions:
         state = module.apply(state, action)
         frames.append(module.frame(state, seat))
-    return frames
+    return state, frames
 
 
 # ---- 頁面 ----
@@ -120,7 +133,8 @@ HISTORY_PAGE_SIZE = 20
 def _site_context(nav):
     """首頁、對局紀錄、怎麼玩共用：上方導覽列目前在哪一頁，以及靜態檔版本號。"""
     icons = [g.icon for g in games.GAMES.values()]
-    return {"nav": nav, "games": games.GAMES.values(), "asset_version": _asset_version("arena/style.css", *icons)}
+    version = _asset_version("arena/style.css", "arena/prefs.js", "arena/lobby.css", "arena/lobby.js", *icons)
+    return {"nav": nav, "games": games.GAMES.values(), "asset_version": version}
 
 
 def _result(game, user):
@@ -192,24 +206,30 @@ def _card(game, user):
 def home_context(user):
     played = _played_games(user)
     unfinished = [g for g in played if not g.finished]
+    return {**_site_context("home"), "rooms": room_list(user),
+            "resume": [_card(g, user) for g in unfinished[:HOME_RESUME]],
+            "more_unfinished": max(0, len(unfinished) - HOME_RESUME),
+            "recent": [_card(g, user) for g in played if g.finished][:HOME_RECENT]}
+
+
+def _statistics(played, user):
     stats = []
     for module in games.GAMES.values():
         count = Counter(_result(g, user) for g in played if g.game_type == module.key)
         finished = count["win"] + count["loss"] + count["draw"]
         stats.append({"module": module, "win": count["win"], "loss": count["loss"], "draw": count["draw"],
                       "finished": finished, "rate": round(100 * count["win"] / finished) if finished else None})
-    return {**_site_context("home"),
-            "resume": [_card(g, user) for g in unfinished[:HOME_RESUME]],
-            "more_unfinished": max(0, len(unfinished) - HOME_RESUME),
-            "recent": [_card(g, user) for g in played if g.finished][:HOME_RECENT],
-            "stats": stats, "any_finished": any(s["finished"] for s in stats)}
+    return stats
 
 
 def history_context(user, game_key, result, page, room=0):
     """room：房間裡某一盤的編號（房間頁的「對戰紀錄」，2026-11-16 使用者要求「改成對戰紀錄按鈕，雙方都能復盤」），
     只列出同一個房間打完的每一盤；每一盤照舊用 visible_to，所以雙方各自看得到、復盤自己坐的那一盤，
     沒坐過的人（觀戰、外人）一盤也看不到，也不能用編號探別人的房間。"""
-    played = _played_games(user, **({"game_type": game_key} if game_key else {}))
+    played = _played_games(user)
+    stats = [] if room else _statistics(played, user)
+    if game_key:
+        played = [g for g in played if g.game_type == game_key]
     anchor = Game.watchable_by(user).filter(pk=room, mode="pvp").exclude(room_code="").first() if room else None
     if room:
         played = [g for g in played if anchor and g.room_code == anchor.room_code and g.finished]
@@ -217,7 +237,8 @@ def history_context(user, game_key, result, page, room=0):
         played = [g for g in played if _result(g, user) == result]
     page = Paginator(played, HISTORY_PAGE_SIZE).get_page(page)
     return {**_site_context("history"), "page": page, "cards": [_card(g, user) for g in page],
-            "game_key": game_key, "result": result, "results": RESULTS, "room": room}
+            "game_key": game_key, "result": result, "results": RESULTS, "room": room,
+            "stats": stats, "any_finished": any(s["finished"] for s in stats)}
 
 
 def guide_context():
@@ -249,7 +270,7 @@ def room_list(user):
             continue
         module = games.get(game.game_type)
         if open_table(game):
-            seats = f"牌桌 {len(module.replay(settings_of(game), game.actions).occupant)}／{game.settings.get('players')} 人"
+            seats = f"牌桌 {len(replay_game(module, game).occupant)}／{game.settings.get('players')} 人"
         else:
             seats = f"座位 {sum(1 for p in game.players.all() if p.user_id or p.ai)}／{len(game.players.all())} 人"
         mine = user.id in members
@@ -263,7 +284,8 @@ def room_list(user):
 
 def play_context(module):
     return {"module": module, "local_ai": narrator.local_server(),  # 設定面板說明復盤用哪個模型
-            "asset_version": _asset_version("arena/style.css", "arena/app.js", module.board_script),
+            "asset_version": _asset_version("arena/style.css", "arena/play.css", "arena/prefs.js",
+                                             "arena/app.js", module.board_script, module.icon),
             "config": {"key": module.key, "name": module.name, "seatNames": module.seat_names,
                        "coordPattern": module.coord_pattern, "defaultSteps": module.default_steps,
                        "minSteps": agent.MIN_STEPS, "maxSteps": agent.MAX_STEPS, "stepWord": module.step_word,
@@ -279,7 +301,7 @@ def list_games(module, user):
     return {"games": [g.summary() for g in Game.visible_to(user).filter(game_type=module.key)[:30]]}
 
 
-def start_game(module, seat, settings, user, mode="ai"):
+def start_game(module, seat, settings, user, mode="ai", *, locked=False):
     """建立並存下新對局（開局的人是 user），回傳 (對局, 開局畫面)。AI 先行動的部分由 run_ai_turns 處理。
     真人對戰（mode="pvp"）：其他真人座位先空著，產生房間密碼等對手加入（join_game）。"""
     settings = _table_settings(module, mode, settings)
@@ -288,6 +310,8 @@ def start_game(module, seat, settings, user, mode="ai"):
     if mode == "pvp":
         seats = [] if open_table(game) else _pvp_seats(module, seat, settings)
         game.room_code = Game.new_room_code()
+        if locked:  # 第一次存檔就上鎖，不能先公開再由瀏覽器送第二個請求。
+            game.room_password = _random_room_password()
     state = module.new_state(settings_of(game))
     game.save()
     if open_table(game):  # 牌桌一開始是空的（2026-11-16），開房的人先在觀戰席，自己按「上桌」
@@ -311,55 +335,56 @@ def _seat_players(game, seats, seat, user):
                                                joined_at=timezone.now() if s == seat else None) for s in seats])
 
 
+@retry_deadlock
+@transaction.atomic
 def change_room(module, game, user, seat, settings):
     """房主在房間裡改設定或換遊戲（2026-11-08 先開房、等人時能改；2026-11-15 使用者要求「房主可以自由選擇」：
     朋友坐下後也能改，也能換別的遊戲）。module 是改完的遊戲（換遊戲時和 game.game_type 不同）。
     同一個房間（編號、房間密碼不變），設定、座位、撲克的洗牌種子換成新的，回傳 (對局, 開局畫面)。
     座位照新的設定重排：房主坐 seat，其他已經坐下的人留在原本的座位號碼（2026-11-22），沒有那個座位才依序坐進剩下的真人座位，坐不下的改成觀戰。
     只在按「開始」之前（_lobby）。"""
+    _lock_current(game)
     if not game.pvp or game.owner_id != user.id:
         raise ValueError("只有房主能改房間設定")
     settings = _table_settings(module, "pvp", settings)
     table = bool(settings.get("table"))
     seats = [] if table else _pvp_seats(module, seat, settings)
-    with transaction.atomic():
-        game = Game.objects.select_for_update().get(pk=game.pk)
-        _lobby(game)
-        if table:  # 撲克開放牌桌（2026-11-16）：同樣是撲克時留下還坐得下的人，換成撲克時牌桌是空的
-            game = _change_table(module, game, settings)
-            seat = game.seat_of(user)  # 房主的成員代號（坐在桌上）或 None（在觀戰席）
-            return game, module.frame(module.replay(settings_of(game), game.actions), seat)
-        # 觀戰中的房主（2026-11-18）改完設定照樣觀戰；從撲克開放牌桌換過來時照舊坐 seat（牌桌的房主預設在觀戰席）
-        watching = not open_table(game) and game.seat_of(user) is None
-        friends = [(p.seat, p.user) for p in game.players.exclude(user=user).filter(user__isnull=False).select_related("user")]
-        ai_seats = [p.seat for p in game.players.filter(ai=True)]  # 房主請 AI 坐的座位（2026-11-18）改設定後照樣由 AI 坐
-        game.players.all().delete()
-        if not watching:
-            GameSpectator.objects.filter(game=game, user=user).delete()  # 從撲克的觀戰席換過來的房主
-        game.game_type, game.human_seat, game.settings, game.secret = module.key, seat, settings, module.new_secret()
-        game.actions, game.table = [], {}  # 撲克牌桌的入座紀錄不帶到別的遊戲
-        game.save()
-        _seat_players(game, seats, None if watching else seat, user)
-        game.players.filter(seat__in=ai_seats, user__isnull=True).update(ai=True)
-        if not game.players.filter(ai=False).exists():  # 不能全是 AI：留一個座位給真人
-            game.players.filter(seat=max(ai_seats)).update(ai=False)
-        # 每個人先回到原本的座位號碼（2026-11-22 使用者決定：換遊戲、改設定不對調先後手；四種棋的 1 號位都是先手），
-        # 那個座位沒有了或被佔了（例如從撲克牌桌換過來，座位是成員代號）才依序坐進剩下的座位，坐不下的改成觀戰
-        free = {p.seat: p for p in game.players.filter(user__isnull=True, ai=False)}
-        later = []
-        for old_seat, friend in friends:
-            place = free.pop(old_seat, None)
-            if place is None:
-                later.append(friend)
-                continue
-            place.user, place.joined_at = friend, timezone.now()
-            place.save()
-        rest = [free[s] for s in sorted(free)]
-        for place, friend in zip(rest, later):
-            place.user, place.joined_at = friend, timezone.now()
-            place.save()
-        for friend in later[len(rest):]:
-            GameSpectator.objects.get_or_create(game=game, user=friend)
+    _lobby(game)
+    if table:  # 撲克開放牌桌（2026-11-16）：同樣是撲克時留下還坐得下的人，換成撲克時牌桌是空的
+        game = _change_table(module, game, settings)
+        seat = game.seat_of(user)  # 房主的成員代號（坐在桌上）或 None（在觀戰席）
+        return game, module.frame(replay_game(module, game), seat)
+    # 觀戰中的房主（2026-11-18）改完設定照樣觀戰；從撲克開放牌桌換過來時照舊坐 seat（牌桌的房主預設在觀戰席）
+    watching = not open_table(game) and game.seat_of(user) is None
+    friends = [(p.seat, p.user) for p in game.players.exclude(user=user).filter(user__isnull=False).select_related("user")]
+    ai_seats = [p.seat for p in game.players.filter(ai=True)]  # 房主請 AI 坐的座位（2026-11-18）改設定後照樣由 AI 坐
+    game.players.all().delete()
+    if not watching:
+        GameSpectator.objects.filter(game=game, user=user).delete()  # 從撲克的觀戰席換過來的房主
+    game.game_type, game.human_seat, game.settings, game.secret = module.key, seat, settings, module.new_secret()
+    game.actions, game.table = [], {}  # 撲克牌桌的入座紀錄不帶到別的遊戲
+    game.save(update_fields=["game_type", "human_seat", "settings", "secret", "actions", "table", "updated_at"])
+    _seat_players(game, seats, None if watching else seat, user)
+    game.players.filter(seat__in=ai_seats, user__isnull=True).update(ai=True)
+    if not game.players.filter(ai=False).exists():  # 不能全是 AI：留一個座位給真人
+        game.players.filter(seat=max(ai_seats)).update(ai=False)
+    # 每個人先回到原本的座位號碼（2026-11-22 使用者決定：換遊戲、改設定不對調先後手；四種棋的 1 號位都是先手），
+    # 那個座位沒有了或被佔了（例如從撲克牌桌換過來，座位是成員代號）才依序坐進剩下的座位，坐不下的改成觀戰
+    free = {p.seat: p for p in game.players.filter(user__isnull=True, ai=False)}
+    later = []
+    for old_seat, friend in friends:
+        place = free.pop(old_seat, None)
+        if place is None:
+            later.append(friend)
+            continue
+        place.user, place.joined_at = friend, timezone.now()
+        place.save()
+    rest = [free[s] for s in sorted(free)]
+    for place, friend in zip(rest, later):
+        place.user, place.joined_at = friend, timezone.now()
+        place.save()
+    for friend in later[len(rest):]:
+        GameSpectator.objects.get_or_create(game=game, user=friend)
     return game, module.frame(module.new_state(settings_of(game)), None if watching else seat)
 
 
@@ -368,7 +393,7 @@ def _change_table(module, game, settings):
     （真人、AI 都是），其他人改成觀戰；從別的遊戲換過來時牌桌是空的，房間裡的人都到觀戰席。"""
     keep = []
     if game.settings.get("table") and game.game_type == module.key:
-        old = module.replay(settings_of(game), game.actions)
+        old = replay_game(module, game)
         keep = [f"sit {s} {w}" for s, w in sorted(old.occupant.items()) if s <= settings["players"]]
     seated = {int(a.split()[2]) for a in keep if a.split()[2].isdigit()}
     for p in game.players.all():
@@ -377,7 +402,7 @@ def _change_table(module, game, settings):
     game.players.exclude(seat__in=seated).delete()
     game.game_type, game.settings, game.secret = module.key, settings, module.new_secret()
     game.actions, game.table = keep, {}
-    game.save()
+    game.save(update_fields=["game_type", "settings", "secret", "actions", "table", "updated_at"])
     return game
 
 
@@ -457,11 +482,16 @@ def _fixed_host_seat(module):
     return module.pvp_pick_seats
 
 
+@retry_deadlock
+@transaction.atomic
 def move_player(module, game, actor, name, seat):
     """換座位（2026-11-15）：seat 是要坐的座位，None 是改成觀戰。
     每個人都能自己坐到空的座位或起身觀戰；房主還能替別人換：坐到有人的座位時兩人交換
     （被換的人坐到對方原本的位置，對方原本在觀戰就改成觀戰）。房主也可以觀戰（2026-11-18 使用者決定：
     原本規定房主要一直坐著，使用者說這是錯的規則）；只有舊版撲克的房主固定 1 號位。回傳對局。"""
+    _lock_current(game)
+    if game.game_type != module.key:
+        raise ValueError("房間已換遊戲")
     _lobby(game)
     if open_table(game):
         raise ValueError("德州撲克的座位是隨機的，請用「上桌」「下桌」")
@@ -469,48 +499,50 @@ def move_player(module, game, actor, name, seat):
     host = game.owner_id == actor.id
     if target.id != actor.id and not host:
         raise ValueError("只有房主能幫別人換座位")
-    with transaction.atomic():
-        game = Game.objects.select_for_update().get(pk=game.pk)
-        _lobby(game)
-        places = {p.seat: p for p in game.players.select_for_update()}
-        current = next((s for s, p in places.items() if p.user_id == target.id), None)
-        if seat == current:
-            return game
-        if seat is not None and seat not in places:
-            raise ValueError("沒有這個真人座位")
-        if seat is not None and places[seat].ai:
-            raise ValueError("這個座位由 AI 坐；要坐的話請房主先請 AI 離座")
-        occupant = places[seat].user_id if seat is not None else None
-        if occupant and not host:
-            raise ValueError("這個座位已經有人了")
-        if _fixed_host_seat(module) and game.human_seat in (seat, current):
-            raise ValueError("房主固定坐 1 號位（開下一手、離場都由房主決定）；要換房主請用「轉讓房主」")
-        # 換完後誰坐哪裡：目標坐 seat；原本坐 seat 的人換到目標原本的位置（目標原本在觀戰就改成觀戰）
-        moved = {target.id: seat}
-        if occupant:
-            moved[occupant] = current
-        if current is not None:
-            places[current].user_id, places[current].joined_at = occupant, timezone.now() if occupant else None
-            places[current].save()
-        if seat is not None:
-            places[seat].user_id, places[seat].joined_at = target.id, timezone.now()
-            places[seat].save()
-        for user_id, place in moved.items():
-            if place is None:
-                GameSpectator.objects.get_or_create(game=game, user_id=user_id)
-            else:
-                GameSpectator.objects.filter(game=game, user_id=user_id).delete()
-        if moved.get(game.owner_id) is not None:  # 房主改成觀戰時 human_seat 不變
-            game.human_seat = moved[game.owner_id]
-        game.save()
+    places = {p.seat: p for p in game.players.select_for_update()}
+    current = next((s for s, p in places.items() if p.user_id == target.id), None)
+    if seat == current:
+        return game
+    if seat is not None and seat not in places:
+        raise ValueError("沒有這個真人座位")
+    if seat is not None and places[seat].ai:
+        raise ValueError("這個座位由 AI 坐；要坐的話請房主先請 AI 離座")
+    occupant = places[seat].user_id if seat is not None else None
+    if occupant and not host:
+        raise ValueError("這個座位已經有人了")
+    if _fixed_host_seat(module) and game.human_seat in (seat, current):
+        raise ValueError("房主固定坐 1 號位（開下一手、離場都由房主決定）；要換房主請用「轉讓房主」")
+    # 換完後誰坐哪裡：目標坐 seat；原本坐 seat 的人換到目標原本的位置（目標原本在觀戰就改成觀戰）
+    moved = {target.id: seat}
+    if occupant:
+        moved[occupant] = current
+    if current is not None:
+        places[current].user_id, places[current].joined_at = occupant, timezone.now() if occupant else None
+        places[current].save()
+    if seat is not None:
+        places[seat].user_id, places[seat].joined_at = target.id, timezone.now()
+        places[seat].save()
+    for user_id, place in moved.items():
+        if place is None:
+            GameSpectator.objects.get_or_create(game=game, user_id=user_id)
+        else:
+            GameSpectator.objects.filter(game=game, user_id=user_id).delete()
+    if moved.get(game.owner_id) is not None:  # 房主改成觀戰時 human_seat 不變
+        game.human_seat = moved[game.owner_id]
+    game.save(update_fields=["human_seat", "updated_at"])
     return game
 
 
+@retry_deadlock
+@transaction.atomic
 def set_ai_seat(module, game, actor, seat, on):
     """房主請 AI 坐空的座位，或請 AI 離座（使用者要求，2026-11-18「5個遊戲都可以讓ai進來」；
     使用者決定做法是房主在空位補 AI，撲克開放牌桌照舊用「補 AI」）。只在開始前（_lobby）。
     AI 用觸發它行動的請求帶的模型設定（開始時是房主的，之後是下了一步的那個人的），和撲克牌桌的 AI 一樣。
     至少要留一個座位給真人：全是 AI 的話開始那個請求要一路下到終局。回傳對局。"""
+    _lock_current(game)
+    if game.game_type != module.key:
+        raise ValueError("房間已換遊戲")
     _lobby(game)
     if game.owner_id != actor.id:
         raise ValueError("只有房主能請 AI 入座")
@@ -518,31 +550,31 @@ def set_ai_seat(module, game, actor, seat, on):
         raise ValueError("德州撲克的牌桌請用「補 AI」")
     if _fixed_host_seat(module):
         raise ValueError("這個遊戲的房間不能請 AI 入座")
-    with transaction.atomic():
-        game = Game.objects.select_for_update().get(pk=game.pk)
-        _lobby(game)
-        place = game.players.select_for_update().filter(seat=seat).first()
-        if place is None:
-            raise ValueError("沒有這個座位")
-        if on:
-            if place.ai:
-                return game
-            if place.user_id is not None:
-                raise ValueError("這個座位已經有人了；要請 AI 坐的話，先把他換到別的座位或改成觀戰")
-            if not game.players.filter(ai=False).exclude(pk=place.pk).exists():
-                raise ValueError("至少要留一個座位給真人")
-            place.ai = True
-        else:
-            if not place.ai:
-                raise ValueError("這個座位不是 AI")
-            place.ai = False
-        place.save(update_fields=["ai"])
-        game.save(update_fields=["updated_at"])
+    place = game.players.select_for_update().filter(seat=seat).first()
+    if place is None:
+        raise ValueError("沒有這個座位")
+    if on:
+        if place.ai:
+            return game
+        if place.user_id is not None:
+            raise ValueError("這個座位已經有人了；要請 AI 坐的話，先把他換到別的座位或改成觀戰")
+        if not game.players.filter(ai=False).exclude(pk=place.pk).exists():
+            raise ValueError("至少要留一個座位給真人")
+        place.ai = True
+    else:
+        if not place.ai:
+            raise ValueError("這個座位不是 AI")
+        place.ai = False
+    place.save(update_fields=["ai"])
+    game.save(update_fields=["updated_at"])
     return game
 
 
+@retry_deadlock
+@transaction.atomic
 def kick_player(game, actor, name):
     """房主請人離開房間（2026-11-15）：空出他的座位或拿掉觀戰。使用者決定被請出去的人可以再用房間密碼回來。"""
+    _lock_current(game)
     _lobby(game)
     if game.owner_id != actor.id:
         raise ValueError("只有房主能請人離開房間")
@@ -558,12 +590,12 @@ def _remove_from_room(game, user):
     if open_table(game):  # 撲克開放牌桌（只在開始前）：坐在桌上就先下桌，排隊的也拿掉
         module = games.get(game.game_type)
         token = module.member_token(user)
-        state = module.replay(settings_of(game), game.actions)
+        state = replay_game(module, game)
         seat = state.seat_of_token(token)
         if seat is not None:
             _table_apply(module, game, state, f"stand {seat}")
         game.table = {**game.table, "queue": [e for e in game.table.get("queue", []) if e.get("token") != token]}
-        game.save()
+        game.save(update_fields=["actions", "table", "updated_at"])
         GamePlayer.objects.filter(game=game, user=user).delete()
         GameSpectator.objects.filter(game=game, user=user).delete()
         return
@@ -571,9 +603,14 @@ def _remove_from_room(game, user):
     GameSpectator.objects.filter(game=game, user=user).delete()
 
 
+@retry_deadlock
+@transaction.atomic
 def transfer_host(module, game, actor, name):
     """房主把房主交給房間裡的另一個人（2026-11-15；2026-11-18 起觀戰的人也可以，房主不一定坐著）。
     舊版撲克的新房主換到 1 號位，原房主坐到他原本的位置，所以只能交給坐著的人。"""
+    _lock_current(game)
+    if game.game_type != module.key:
+        raise ValueError("房間已換遊戲")
     _lobby(game)
     if game.owner_id != actor.id:
         raise ValueError("只有房主能轉讓房主")
@@ -583,24 +620,26 @@ def transfer_host(module, game, actor, name):
     seat = game.seat_of(target)
     if seat is None and _fixed_host_seat(module) and not open_table(game):
         raise ValueError(f"{name} 在觀戰；要先請他坐下，才能把房主交給他")
-    with transaction.atomic():
-        game = Game.objects.select_for_update().get(pk=game.pk)
-        _lobby(game)
-        if _fixed_host_seat(module):
-            GamePlayer.objects.filter(game=game, seat=seat).update(user=actor, joined_at=timezone.now())
-            GamePlayer.objects.filter(game=game, seat=game.human_seat).update(user=target, joined_at=timezone.now())
-        elif not open_table(game) and seat is not None:
-            game.human_seat = seat
-        game.owner = target
-        game.save()
+    if _fixed_host_seat(module):
+        GamePlayer.objects.filter(game=game, seat=seat).update(user=actor, joined_at=timezone.now())
+        GamePlayer.objects.filter(game=game, seat=game.human_seat).update(user=target, joined_at=timezone.now())
+    elif not open_table(game) and seat is not None:
+        game.human_seat = seat
+    game.owner = target
+    game.save(update_fields=["owner", "human_seat", "updated_at"])
     return game
 
 
+@retry_deadlock
+@transaction.atomic
 def leave_room(module, game, user):
     """離開房間（2026-11-15）：觀戰的人隨時可以走；坐在座位上的人只能在開始前離開（對局中要認輸）。
     房主離開時，房主交給房間裡的下一個人：先找坐在座位上的人（座位號碼小的先），再找觀戰的人（先進來的先）；
     房間裡沒有別人才關閉房間（2026-11-18 使用者要求：「就算對局桌沒有人，只要房間內有人房間就能繼續存在」）。
     觀戰中的房主也一樣要交出去。舊版撲克的房主固定 1 號位，只交給坐著的人。回傳對局。"""
+    _lock_current(game)
+    if game.game_type != module.key:
+        raise ValueError("房間已換遊戲")
     if not game.pvp:
         raise ValueError("只有真人對戰的房間能離開")
     if open_table(game):
@@ -615,32 +654,28 @@ def leave_room(module, game, user):
         if game.started_at is not None:
             raise ValueError("對局進行中不能離開房間；要結束請認輸")
         _lobby(game)
-    with transaction.atomic():
-        game = Game.objects.select_for_update().get(pk=game.pk)
-        if seat is not None:
-            _lobby(game)
-        if game.owner_id == user.id:
-            if _fixed_host_seat(module):
-                heirs = list(game.players.exclude(user=user).filter(user__isnull=False).order_by("seat"))
-                if not heirs:
-                    return _close_empty_room(game)
-                heir = heirs[0]
-                game.owner_id = heir.user_id
-                GamePlayer.objects.filter(game=game, seat=game.human_seat).update(user=heir.user_id,
-                                                                                    joined_at=heir.joined_at)
-                heir.user, heir.joined_at = None, None
-                heir.save()
-                game.save()
-                return game
-            heirs = _heirs(game, user)
+    if game.owner_id == user.id:
+        if _fixed_host_seat(module):
+            heirs = list(game.players.exclude(user=user).filter(user__isnull=False).order_by("seat"))
             if not heirs:
                 return _close_empty_room(game)
-            game.owner_id = heirs[0]
-            place = game.players.filter(user_id=heirs[0]).first()
-            if place:
-                game.human_seat = place.seat
-        _remove_from_room(game, user)
-        game.save()
+            heir = heirs[0]
+            game.owner_id = heir.user_id
+            GamePlayer.objects.filter(game=game, seat=game.human_seat).update(user=heir.user_id,
+                                                                                joined_at=heir.joined_at)
+            heir.user, heir.joined_at = None, None
+            heir.save()
+            game.save(update_fields=["owner", "human_seat", "updated_at"])
+            return game
+        heirs = _heirs(game, user)
+        if not heirs:
+            return _close_empty_room(game)
+        game.owner_id = heirs[0]
+        place = game.players.filter(user_id=heirs[0]).first()
+        if place:
+            game.human_seat = place.seat
+    _remove_from_room(game, user)
+    game.save(update_fields=["owner", "human_seat", "updated_at"])
     return game
 
 
@@ -654,7 +689,7 @@ def _heirs(game, user):
 def _close_empty_room(game):
     """房間裡沒有別人了：和房主在開始前關閉房間一樣（closed_room）。開始後一定還有坐著的人，不會走到這裡。"""
     game.ended = True
-    game.save()
+    game.save(update_fields=["ended", "updated_at"])
     return game
 
 
@@ -667,7 +702,7 @@ def _leave_table_room(module, game, user):
             GameSpectator.objects.filter(game=game, user=user).delete()
             return game
         token = module.member_token(user)
-        state = module.replay(settings_of(game), game.actions)
+        state = replay_game(module, game)
         seat = state.seat_of_token(token)
         if seat is not None:
             if game.started_at is not None:
@@ -686,16 +721,19 @@ def _leave_table_room(module, game, user):
                 game.owner_id = heirs[0]
             else:
                 game.ended = True  # 沒有人了：開始前等於關閉房間，開始後等於結束牌局
-        game.save()
+        game.save(update_fields=["actions", "table", "ended", "owner", "updated_at"])
     return game
 
 
+@retry_deadlock
+@transaction.atomic
 def watch_game(code, user, password=""):
     """用房間密碼觀戰（2026-11-08）：記成觀戰者，回傳 (對局, 座位)。本來就坐在這盤的人照樣用自己的座位，
     座位是 None 表示觀戰。等人中、對戰中、已結束都能看。"""
     game = _latest_round(code)  # 房間打過好幾盤時是目前那一盤（2026-11-15）
     if game is None:
         raise ValueError("找不到這個房間編號，請確認有沒有打錯")
+    _lock_current(game)
     if closed_room(game):
         raise ValueError("房主已經關閉這個房間了")
     _check_password(game, user, password)
@@ -703,7 +741,9 @@ def watch_game(code, user, password=""):
         return _enter_table_room(game, user)
     seat = game.seat_of(user)
     if seat is None:
-        GameSpectator.objects.get_or_create(game=game, user=user)
+        _, created = GameSpectator.objects.get_or_create(game=game, user=user)
+        if created:
+            game.save(update_fields=["updated_at"])
     return game, seat
 
 
@@ -723,9 +763,12 @@ def _enter_table_room(game, user):
 START_COUNTDOWN = 3  # 房主按「開始」後倒數幾秒才能下（使用者要求，2026-11-13）
 
 
+@retry_deadlock
+@transaction.atomic
 def start_room(game, user):
     """房主按「開始」（使用者要求，2026-11-13：建立房間後由房主按開始，而且要等三秒）。
     座位都坐滿才能按；開始時間記成現在＋倒數，到了那個時間 play_human_move、run_ai_turns 才接受。回傳更新後的對局。"""
+    _lock_current(game)
     if not game.pvp or game.owner_id != user.id:
         raise ValueError("只有開房的人能按「開始」")
     if game.finished:
@@ -736,11 +779,11 @@ def start_room(game, user):
         raise ValueError("還有座位空著，朋友都加入後才能開始")
     if open_table(game):
         module = games.get(game.game_type)
-        if len(module.replay(settings_of(game), game.actions).occupant) < 2:
+        if len(replay_game(module, game).occupant) < 2:
             raise ValueError("牌桌上要有兩個人以上（可以補 AI）才能開始")
     # 條件式更新：同時按兩次（例如兩個分頁）只有一次算數，倒數不會被往後延
     if not Game.objects.filter(pk=game.pk, started_at__isnull=True, ended=False).update(
-            started_at=timezone.now() + timedelta(seconds=START_COUNTDOWN)):
+            started_at=timezone.now() + timedelta(seconds=START_COUNTDOWN), updated_at=timezone.now()):
         raise ValueError("已經按過開始了")
     game.refresh_from_db()
     return game
@@ -762,17 +805,24 @@ def _check_password(game, user, password):
         raise ValueError("房間密碼不對，請向房主確認")
 
 
+def _random_room_password():
+    return "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(6))
+
+
+@retry_deadlock
+@transaction.atomic
 def set_room_lock(game, user, lock, password=""):
     """房主幫房間上鎖或解鎖（2026-11-18 使用者要求「房間預設公開 房主可自行設定房間是否上鎖 密碼可以自己設定或是隨機」）。
     lock 為真時用 password，沒填就隨機產生（和房間編號同一組不容易看錯的字）；解鎖時清掉密碼。
     開始後也能改：鎖只管之後誰能進來，不影響已經在房間裡的人。回傳更新後的對局。"""
+    _lock_current(game)
     if not game.pvp or game.owner_id != user.id:
         raise ValueError("只有房主能幫房間上鎖")
     if game.finished:
         raise ValueError("這一盤已經結束了，請在房間現在的這一盤設定")
     password = password.strip() if lock else ""
     if lock and not password:
-        password = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(6))
+        password = _random_room_password()
     if len(password) > ROOM_PASSWORD_MAX or any(c.isspace() for c in password):
         raise ValueError(f"房間密碼最多 {ROOM_PASSWORD_MAX} 個字，不能有空白")
     game.room_password = password
@@ -785,10 +835,13 @@ def closed_room(game):
     return game.pvp and game.ended and game.started_at is None
 
 
+@retry_deadlock
+@transaction.atomic
 def close_room(game, user):
     """房主關閉還沒開始的房間（2026-11-13 使用者要求「房主要能夠關閉房間」）：記成結束（不計勝負），
     不進戰績，房間密碼與邀請連結都不能再加入或觀戰，清單與頂端的「回到房間」也不再列出。
     開始以後不能關：快輸的一方關掉就能讓輸棋不算（和真人對戰不能「不計勝負」同一個理由），要結束請認輸。"""
+    _lock_current(game)
     if not game.pvp or game.owner_id != user.id:
         raise ValueError("只有開房的人能關閉房間")
     if game.finished:
@@ -813,12 +866,15 @@ def wait_for_start(game):
         time.sleep(left + 0.05)
 
 
+@retry_deadlock
+@transaction.atomic
 def join_game(code, user, password=""):
     """用房間密碼加入真人對戰：坐進第一個空的真人座位。回傳 (對局, 座位)。已經在這盤裡就直接回傳原本的座位。
     座位都坐滿時改成觀戰（使用者要求，2026-11-13），座位是 None。"""
     game = _latest_round(code)  # 房間打過好幾盤時是目前那一盤（2026-11-15）
     if game is None:
         raise ValueError("找不到這個房間編號，請確認有沒有打錯")
+    _lock_current(game)
     if closed_room(game):
         raise ValueError("房主已經關閉這個房間了")
     _check_password(game, user, password)
@@ -836,6 +892,7 @@ def join_game(code, user, password=""):
             game.save(update_fields=["updated_at"])
             return game, empty.seat
     GameSpectator.objects.get_or_create(game=game, user=user)
+    game.save(update_fields=["updated_at"])
     return game, None
 
 
@@ -899,6 +956,7 @@ def _stand_gone(module, game, state):
     return state
 
 
+@retry_deadlock
 def table_action(module, game, user, op, kind="", seat=0):
     """開放牌桌的操作（除了 deal、end）。回傳 (對局, 要不要接著補人發牌)：開始後牌桌在等人時排進來的人馬上補進去。
     op：sit（上桌；開始後是排隊）、unqueue（離開隊列；房主帶 seat＝隊列第幾個，拿掉排隊的 AI）、
@@ -906,9 +964,11 @@ def table_action(module, game, user, op, kind="", seat=0):
     remove_ai（房主請 seat 號位的 AI 下桌，開始後同樣這手結束才下桌）。"""
     if not open_table(game):
         raise ValueError("只有真人對戰的德州撲克牌桌能這樣做")
-    host = game.owner_id == user.id
     with transaction.atomic():
         game = Game.objects.select_for_update().get(pk=game.pk)
+        host = game.owner_id == user.id
+        if not open_table(game):
+            raise ValueError("牌桌已切換遊戲")
         if closed_room(game):
             raise ValueError("房主已經關閉這個房間了")
         if game.finished:
@@ -916,7 +976,7 @@ def table_action(module, game, user, op, kind="", seat=0):
         if not game.in_room(user):
             raise ValueError("你不在這個房間裡")
         started = game.started_at is not None
-        state = module.replay(settings_of(game), game.actions)
+        state = replay_game(module, game)
         token = module.member_token(user)
         mine = state.seat_of_token(token)
         queue, leaving = list(game.table.get("queue", [])), list(game.table.get("leaving", []))
@@ -973,7 +1033,7 @@ def table_action(module, game, user, op, kind="", seat=0):
         else:
             raise ValueError(f"看不懂的牌桌操作：{op}")
         game.table = {"queue": queue, "leaving": leaving}
-        game.save()
+        game.save(update_fields=["table", "actions", "updated_at"])
         waiting = started and game.started and state.hand_over and len(state.live()) < 2 and bool(queue)
     return game, waiting
 
@@ -983,41 +1043,52 @@ def table_advance(module, game, hand, model, steps, seat):
     已經發過了（別人先送到）、這手還沒結束、還沒開始時什麼都不做。發牌後 AI 的座位行動到輪到真人。回傳 AI 行動。"""
     if not open_table(game):
         raise ValueError("只有真人對戰的德州撲克牌桌能這樣做")
-    with transaction.atomic():
-        game = Game.objects.select_for_update().get(pk=game.pk)
-        if game.finished or not game.started:
-            return []
-        state = module.replay(settings_of(game), game.actions)
-        if not state.hand_over or (hand is not None and state.hand_no != hand):
-            return []
-        leaving = set(game.table.get("leaving", []))
-        for s in sorted(state.occupant):  # 按了「觀眾」、房主請下桌的 AI、離場或籌碼輸光的人下桌
-            if s in leaving or s in state.gone or state.stacks[s] == 0:
-                state = _table_apply(module, game, state, f"stand {s}")
-        rest = []
-        for entry in game.table.get("queue", []):
-            place = _random_empty(state)
-            token = entry.get("token")
-            if place is None:
-                rest.append(entry)  # 坐滿了：繼續排隊
-                continue
-            if token is not None:
-                if state.seat_of_token(token) is not None:
-                    continue
-                state = _table_apply(module, game, state, f"sit {place} {token}")
-                _make_member(game, token - module.member_token_base, token)
-            else:
-                who = "agent" if entry.get("ai") == "agent" else module.table_bot_role(state)
-                state = _table_apply(module, game, state, f"sit {place} {who}")
-        game.table = {"queue": rest, "leaving": []}
-        if len(state.live()) >= 2:
-            state = _table_apply(module, game, state, "deal")
-        game.save()
+    if not _deal(module, game, hand):
+        return []
     return run_ai_turns(module, game, model, steps, seat)
 
 
+@retry_deadlock
+@transaction.atomic
+def _deal(module, game, hand):
+    _lock_current(game)
+    if not open_table(game) or game.finished or not game.started:
+        return False
+    state = replay_game(module, game)
+    if not state.hand_over or (hand is not None and state.hand_no != hand):
+        return False
+    leaving = set(game.table.get("leaving", []))
+    for s in sorted(state.occupant):  # 按了「觀眾」、房主請下桌的 AI、離場或籌碼輸光的人下桌
+        if s in leaving or s in state.gone or state.stacks[s] == 0:
+            state = _table_apply(module, game, state, f"stand {s}")
+    rest = []
+    for entry in game.table.get("queue", []):
+        place = _random_empty(state)
+        token = entry.get("token")
+        if place is None:
+            rest.append(entry)  # 坐滿了：繼續排隊
+            continue
+        if token is not None:
+            if state.seat_of_token(token) is not None:
+                continue
+            state = _table_apply(module, game, state, f"sit {place} {token}")
+            _make_member(game, token - module.member_token_base, token)
+        else:
+            who = "agent" if entry.get("ai") == "agent" else module.table_bot_role(state)
+            state = _table_apply(module, game, state, f"sit {place} {who}")
+    game.table = {"queue": rest, "leaving": []}
+    if len(state.live()) >= 2:
+        state = _table_apply(module, game, state, "deal")
+    game.save(update_fields=["table", "actions", "updated_at"])
+    return True
+
+
+
+@retry_deadlock
+@transaction.atomic
 def table_end(game, user):
     """房主結束牌局（不計勝負）：記成結束，所有人回到房間大廳（下一盤照樣坐著）。回傳結束的這一盤。"""
+    _lock_current(game)
     if not open_table(game) or game.owner_id != user.id:
         raise ValueError("只有房主能結束牌局")
     if game.started_at is None:
@@ -1032,53 +1103,139 @@ def table_end(game, user):
 
 def _table_people(module, game):
     """開放牌桌房間裡的人：(坐在桌上的 {座位: 帳號編號}, 在房間裡沒上桌的帳號編號)。"""
-    state = module.replay(settings_of(game), game.actions)
+    state = replay_game(module, game)
     seated = {s: w - module.member_token_base for s, w in state.occupant.items() if isinstance(w, int)}
     members = [p.user_id for p in game.players.all() if not p.left and p.user_id not in seated.values()]
     watching = [s.user_id for s in game.spectators.all()]
     return state, seated, list(dict.fromkeys(members + watching))
 
 
-def play_human_move(module, game, action, seat):
+def play_human_move(module, game, action, seat, user=None):
+    return _play_human_move(module, game, action, seat, user, tuple(game.actions))
+
+
+@retry_deadlock
+@transaction.atomic
+def _play_human_move(module, game, action, seat, user, original):
     """seat 的真人行動：伺服器驗證後存檔，回傳這一步之後的畫面。不合法時丟出 ValueError。"""
+    _lock_current(game)
+    if game.game_type != module.key or original != tuple(game.actions):
+        raise ValueError("局面已更新，請確認最新局面後再行動")
+    if user is not None and game.pvp and (seat is None or game.seat_of(user) != seat or not game.in_room(user)):
+        raise ValueError("座位已變更，請重新進入房間")
     if game.finished:
         raise ValueError("這盤棋已經結束")
     if game.waiting:
         raise ValueError("還在等對手加入，對手加入後才能開始")
     if not game.started:
         raise ValueError("房主還沒按「開始」" if game.started_at is None else "倒數還沒結束，請稍等")
-    state = module.replay(settings_of(game), game.actions)
+    state = replay_game(module, game)
     if not module.may_act(state, action, seat):
         raise ValueError("現在不是你的回合")
     state = module.apply(state, action)  # 不合法會丟出 ValueError
     game.actions.append(action)
     state = _stand_gone(module, game, state)
     _set_outcome(module, game, state)
-    game.save()
+    game.save(update_fields=["actions", "winner", "draw", "updated_at"])
     _open_next_round(game)  # 真人對戰打完了：回到房間（2026-11-15）
     return module.frame(state, seat)
 
 
-def run_ai_turns(module, game, model, steps, seat):
-    """由 AI 的座位行動，直到又輪到真人或對局結束；存檔後回傳可以送到網頁的 AI 行動（seat 看到的畫面）。
-    真人對戰在房主按「開始」、倒數結束之前不行動：撲克的 AI 要等所有真人坐好、一起開始。"""
-    if game.waiting or not game.started:
+# 同程序的同一盤共用計算鎖，資料庫另驗證行動序列，避免跨程序重複寫入。
+_ai_locks = [threading.Lock() for _ in range(257)]
+_active_lock = threading.Lock()
+_active_ai = Counter()
+
+
+@contextmanager
+def ai_in_flight(game_id):
+    with _active_lock:
+        _active_ai[game_id] += 1
+    try:
+        yield
+    finally:
+        with _active_lock:
+            _active_ai[game_id] -= 1
+            if not _active_ai[game_id]:
+                del _active_ai[game_id]
+
+
+def ai_active(game_id):
+    with _active_lock:
+        return bool(_active_ai[game_id])
+
+
+@contextmanager
+def claim_ai(game_id):
+    with _active_lock:
+        claimed = not _active_ai[game_id]
+        if claimed:
+            _active_ai[game_id] += 1
+    try:
+        yield claimed
+    finally:
+        if claimed:
+            with _active_lock:
+                _active_ai[game_id] -= 1
+                if not _active_ai[game_id]:
+                    del _active_ai[game_id]
+
+
+def run_ai_turns(module, game, model, steps, seat, *, expected=None):
+    with ai_in_flight(game.pk), _ai_locks[game.pk % len(_ai_locks)]:
+        game.refresh_from_db()
+        if expected is not None and len(game.actions) != expected:
+            return []
+        if game.game_type != module.key or game.finished or game.waiting or not game.started:
+            return []
+        before = game.actions.copy()
+        state = replay_game(module, game, before)
+        state, moves = _ai_turns(module, game, state, model, steps, seat)
+        if not moves and len(game.actions) == len(before):
+            return []
+        state = _stand_gone(module, game, state)
+        actions = game.actions
+        return _save_ai_result(module, game, state, before, actions, moves)
+
+
+@retry_deadlock
+@transaction.atomic
+def _save_ai_result(module, game, state, before, actions, moves):
+    _lock_current(game)
+    if game.finished or game.game_type != module.key or game.actions != before:
         return []
-    state = module.replay(settings_of(game), game.actions)
-    state, moves = _ai_turns(module, game, state, model, steps, seat)
-    state = _stand_gone(module, game, state)  # AI 的行動結束這手牌時，離場的人也馬上下桌
-    moves = _save_and_hide(module, game, state, moves)
-    _open_next_round(game)  # 撲克可能由 AI 的行動結束整場
+    game.actions = actions
+    _set_outcome(module, game, state)
+    moves = _save_and_hide(module, game, state, [m.copy() for m in moves])
+    _open_next_round(game)
     return moves
 
 
-def game_detail(module, game, seat, user=None):
+def game_detail(module, game, seat, user=None, *, live=False):
     """打開一盤棋：seat 看到的每一步畫面與 AI 思路。my_seat 告訴網頁這位使用者坐哪裡（真人對戰時不一定是開局的座位）。
     is_owner：user 是不是房主（房主可以轉讓，2026-11-15，所以網頁不能自己猜）。"""
-    notes = _public(module, module.replay(settings_of(game), game.actions),
-                    [n.to_dict() for n in game.ai_notes.all()])
-    detail = {"game": game.summary(), "my_seat": seat, "actions": game.actions, "frames": _frames(module, game, seat),
-              "notes": notes, "is_owner": user is not None and game.owner_id == user.id}
+    if live and game.pvp and not game.finished:
+        state = replay_game(module, game)
+        return {**view_info(game, module, seat, user), "actions": game.actions, "notes": [],
+                "frames": [module.frame(state, seat)], "needs_ai": needs_ai(module, game, state)}
+    state, frames = _frames(module, game, seat)
+    notes = _public(module, state, [n.to_dict() for n in game.ai_notes.filter(index__lt=len(game.actions))])
+    return {**view_info(game, module, seat, user), "actions": game.actions, "frames": frames, "notes": notes,
+            "needs_ai": needs_ai(module, game, state)}
+
+
+def needs_ai(module, game, state):
+    if game.finished or game.waiting or (game.pvp and game.started_at is None):
+        return False
+    if open_table(game) and state.hand_over and state.hand_no == 0:
+        return len(state.live()) >= 2
+    actor = module.to_move(state)
+    return actor is not None and actor not in game.human_seats()
+
+
+def view_info(game, module, seat, user):
+    detail = {"game": game.summary(), "my_seat": seat, "is_owner": user is not None and game.owner_id == user.id}
+    detail["ai_active"] = ai_active(game.pk)
     if detail["is_owner"] and game.pvp:  # 房間鎖的密碼只給房主（要傳給朋友），2026-11-18
         detail["room_password"] = game.room_password
     if open_table(game) and user is not None:  # 撲克開放牌桌：觀戰中的人也要知道自己在不在隊列裡
@@ -1110,6 +1267,7 @@ def clean_chat_text(text):
     return text
 
 
+@retry_deadlock
 def chat_messages(game, seat, user):
     """這位使用者看得到的聊天：開始前的訊息大家都看得到，開始後只看得到自己那一邊（玩家或觀戰者）的。
     跨盤保留（使用者決定，2026-11-15）：同一個房間到這一盤為止的每一盤訊息都列出；已經結束的那幾盤，
@@ -1122,6 +1280,8 @@ def chat_messages(game, seat, user):
     return [m.to_dict(user) for m in messages if m.room in ("lobby", side) or m.game.finished]
 
 
+@retry_deadlock
+@transaction.atomic
 def send_chat(game, user, seat, text):
     """在房間的聊天室發言：坐在座位上的人與觀戰的人才能說話；對局結束後只能看。回傳這則訊息。"""
     if not game.pvp:
@@ -1135,9 +1295,11 @@ def send_chat(game, user, seat, text):
     return message.to_dict(user)
 
 
+@transaction.atomic
 def end_game(game):
     """「結束（不計勝負）」：對局停在這裡，不算輸贏、不進戰績、不能再下，仍可復盤（使用者要求，2026-10-21）。
     真人對戰不行：快輸的一方按了就能讓輸棋不算，要結束請認輸（撲克由開桌的人離場）。"""
+    _lock_current(game)
     if game.finished:
         raise ValueError("這盤棋已經結束")
     if game.pvp:
@@ -1150,7 +1312,8 @@ def narrate_note(module, note, model):
     """AI 某一步的說明。模型成功改寫後存起來，之後（例如復盤時）直接回傳同一段說明。"""
     coach_allowed(note.game)
     state = module.replay(settings_of(note.game), note.game.actions)
-    if _public(module, state, [note.to_dict()])[0].get("hidden"):
+    visible = _public(module, state, [note.to_dict()])
+    if not visible or visible[0].get("hidden"):
         raise ValueError("這一步的思路含底牌，這手牌結束後才能看")
     if note.narration:
         return note.narration
@@ -1173,7 +1336,7 @@ def _main_evidence(moment):
 def _overall(module, game, moments, seat):
     """整體評論的事實（使用者要求，2026-10-11）：結果、各級別的數量、最常出現的問題、做得好的地方，加上遊戲自己的統計。
     語言模型只根據這些事實寫評論，跟其他說明一樣經過 narrator.check_text。"""
-    state = module.replay(settings_of(game), game.actions)
+    state = replay_game(module, game)
     result = module.outcome(state)
     if result:
         winner, draw = result
@@ -1351,7 +1514,7 @@ def _ai_note_points(module, game, n, points):
     note = game.ai_notes.filter(index=n - 1).first()
     if not note:
         return []
-    public = _public(module, module.replay(settings_of(game), game.actions), [note.to_dict()])[0]
+    public = _public(module, replay_game(module, game), [note.to_dict()])[0]
     if public.get("hidden"):
         return []
     seen = {p["text"] for p in points}

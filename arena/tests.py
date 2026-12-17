@@ -374,7 +374,7 @@ class TunnelRetryTests(SimpleTestCase):
     乾等 60 秒才說「沒有拿到通道網址」，看不出原因；同一台電腦隨後重開就正常。所以提早結束要立刻顯示 cloudflared
     最後的訊息並自動重試，而不是讓使用者對著一句猜不出原因的話。不真的開通道。"""
 
-    def run_with(self, attempts):
+    def run_with(self, attempts, *, public_ready=True, open_browser=False):
         from tools import start_tunnel
         started = []
 
@@ -388,11 +388,29 @@ class TunnelRetryTests(SimpleTestCase):
 
         out = StringIO()
         self.waits = []
-        with patch.object(start_tunnel, "wait_until", return_value=True), \
+        with patch.object(start_tunnel, "wait_until", side_effect=[True, public_ready]) as checks, \
+                patch.object(start_tunnel.webbrowser, "open") as browser, \
                 patch.object(start_tunnel.time, "sleep", side_effect=self.waits.append), \
                 patch("builtins.input", side_effect=EOFError), patch("sys.stdout", out):
-            code = start_tunnel.run(Group(), 8010, open_browser=False)
+            code = start_tunnel.run(Group(), 8010, open_browser=open_browser)
+        self.checks, self.browser = checks, browser
         return code, started, out.getvalue()
+
+    def test_only_open_a_reachable_tunnel(self):
+        url = "https://abc-def.trycloudflare.com"
+        for ready in (False, True):
+            code, _, out = self.run_with([[url]], public_ready=ready, open_browser=True)
+            self.assertEqual(code, 0)
+            self.assertIn("http://localhost:8010/", out)
+            self.assertEqual(self.checks.call_args.args[0], url + "/static/arena/style.css")
+            self.browser.assert_called_once_with(url if ready else "http://localhost:8010/")
+        self.run_with([[url]], public_ready=False)
+        self.browser.assert_not_called()
+
+    def test_open_local_site_when_no_url_was_allocated(self):
+        from tools import start_tunnel
+        self.run_with([["ERR failed"]] * start_tunnel.TUNNEL_TRIES, open_browser=True)
+        self.browser.assert_called_once_with("http://localhost:8010/")
 
     def test_early_exit_shows_the_reason_and_retries(self):
         failed = ["INF Requesting new quick Tunnel on trycloudflare.com...\n",
@@ -1397,26 +1415,32 @@ class HomePageTests(TestCase):
 
     def test_solo_and_multiplayer_are_told_apart_at_the_top(self):
         # 2026-12-02 使用者：「首頁給出的信息不明確，要讓玩家看到頁面後就知道：要跟玩家玩要開房間，跟 AI 可以單人玩，
-        # 最好直接區分單人和多人」。開房間的按鈕只能在「多人」那一塊，遊戲卡片的按鈕寫明是跟 AI 下
+        # 最好直接區分單人和多人」。兩種模式各自用整張遊戲卡開始，並保留直達模式的 hash。
         html = self.client.get("/").content.decode()
-        solo = html.split('id="mode-solo"')[1].split('class="mode-card"')[0]
-        multi = html.split('id="mode-multi"')[1].split("</section>")[0]
-        self.assertIn("AI", solo)
+        solo = html.split('id="solo-games"')[1].split('id="create-room"')[0]
+        multi = html.split('id="create-room"')[1].split('data-mode-panel="solo"')[0]
+        self.assertIn('href="#solo-games"', html)
+        self.assertIn('href="#create-room"', html)
+        self.assertIn('data-heading="solo">選遊戲練習', html)
+        self.assertIn('data-heading="multi" hidden>選遊戲開房', html)
+        self.assertEqual(solo.count('class="game-card"'), len(games.GAMES))
+        self.assertEqual(multi.count('class="game-card"'), len(games.GAMES))
+        self.assertIn('title="', solo)
+        self.assertIn("對戰 AI", solo)
         self.assertNotIn("?room=new", solo)
         self.assertIn("?room=new", multi)
-        self.assertIn("房間列表", multi)
-        self.assertLess(html.index('id="mode-multi"'), html.index('id="solo-games"'))
-        games_part = html.split('id="solo-games"')[1]
-        self.assertIn("跟 AI 下", games_part)
-        self.assertNotIn("?room=new", games_part)
+        self.assertEqual(multi.count("?room=new"), len(games.GAMES))
+        self.assertIn("建立房間", multi)
 
     def test_record_counts_only_finished_games(self):
         # 勝率是「下完的對局裡贏了幾盤」；沒下完的不算輸，否則中途離開的對局會把勝率拉低
         for result in ({"winner": 1}, {"winner": 2}, {"draw": True}, {}):
             Game.objects.create(game_type="gomoku", human_seat=1, actions=["H8"], **result)
         html = self.client.get("/").content.decode()
+        self.assertNotIn("1 勝", html)
+        history = self.client.get("/history/").content.decode()
         for text in ("1 勝", "1 負", "1 和", "33%"):
-            self.assertIn(text, html)
+            self.assertIn(text, history)
 
 
 class HistoryPageTests(TestCase):
@@ -2854,12 +2878,14 @@ class RoomSettingsTests(TestCase):
         return Game.objects.get(pk=r["game"]["id"])
 
     def test_the_home_page_creates_a_room_in_one_click_and_the_host_picks_the_game_inside(self):
-        # 2026-11-16 使用者要求「建立對戰改成按下後直接建立對戰」：不先跳出選遊戲的選單，
-        # 一按就用第一個遊戲開房；要玩別的遊戲，房主在房間裡（按開始前）換
+        # 從各遊戲的卡片直接開房，房主進房後仍可換遊戲。
         page = self.clients["alice"].get("/").content.decode()
         first = next(iter(games.GAMES))
-        self.assertIn(f'href="/{first}/?room=new">建立對戰房間</a>', page)
-        self.assertEqual(page.count("?room=new"), 1)
+        for key in games.GAMES:
+            self.assertIn(f'href="/{key}/?room=new"', page)
+        self.assertIn('id="create-room"', page)
+        self.assertNotIn('data-create-room', page)
+        self.assertEqual(page.count("?room=new"), len(games.GAMES))
         game = self.open_room(game=first)
         r = self.post("alice", f"/api/{first}/games/{game.id}/room/",
                       {"seat": 1, "game_type": "weiqi", "settings": {"size": 9}})
@@ -3741,6 +3767,38 @@ class RoomListAndLockTests(TestCase):
         if password is not None:
             data["password"] = password
         return self.clients[who].post("/join/", data)
+
+    def test_private_room_is_locked_on_first_save(self):
+        from django.db.models.signals import post_save
+
+        saved = []
+
+        def on_save(sender, instance, created, **kwargs):
+            if created:
+                saved.append(bool(instance.room_password))
+
+        post_save.connect(on_save, sender=Game)
+        try:
+            response = self.post("alice", "/api/gomoku/games/", {"seat": 1, "mode": "pvp", "locked": True})
+        finally:
+            post_save.disconnect(on_save, sender=Game)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(saved, [True])
+        data = response.json()
+        self.assertTrue(data["game"]["locked"])
+        self.assertNotIn("room_password", data["game"])
+        self.assertTrue(data.get("room_password"))
+        self.assertFalse(any(data["room_password"] in text for text in self.prompts))
+        for op in (operations.join_game, operations.watch_game):
+            with self.assertRaises(ValueError):
+                op(data["game"]["room_code"], self.users["bob"])
+
+    def test_invalid_lock_preferences_never_create_a_game(self):
+        before = Game.objects.count()
+        for mode, locked in (("ai", True), ("pvp", "false")):
+            r = self.post("alice", "/api/gomoku/games/", {"seat": 1, "mode": mode, "locked": locked})
+            self.assertEqual(r.status_code, 400)
+        self.assertEqual(Game.objects.count(), before)
 
     def test_rooms_are_public_by_default_and_listed_while_someone_is_there(self):
         # 房間裡沒有人在線上（沒人在網站上活動）：沒人管的舊房間不列出
