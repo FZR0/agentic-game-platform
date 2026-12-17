@@ -162,7 +162,7 @@ class NewGame(Request):
     def _start(self, ctx):
         p = ctx["params"]
         ctx["game"], ctx["frame"] = operations.start_game(ctx["module"], p["seat"], p["settings"], ctx["user"],
-                                                          p["mode"])
+                                                          p["mode"], locked=ctx.get("locked", False))
 
     def _ai(self, ctx):
         p = ctx["params"]
@@ -178,8 +178,11 @@ class NewGame(Request):
             self._ai(ctx)
 
     def respond(self, ctx):
-        return {"game": ctx["game"].summary(), "my_seat": ctx["params"]["seat"], "frame": ctx["frame"],
+        data = {"game": ctx["game"].summary(), "my_seat": ctx["params"]["seat"], "frame": ctx["frame"],
                 "ai_moves": ctx["ai_moves"]}
+        if ctx["game"].room_password:  # 僅建立房間的房主收到，不放進工具參數或摘要
+            data["room_password"] = ctx["game"].room_password
+        return data
 
 
 def _turn_summary(ctx):
@@ -217,7 +220,7 @@ class Move(Request):
         return _turn_summary(ctx)
 
     def _move(self, ctx):
-        ctx["frame"] = operations.play_human_move(ctx["module"], ctx["game"], ctx["params"]["action"], ctx["seat"])
+        ctx["frame"] = operations.play_human_move(ctx["module"], ctx["game"], ctx["params"]["action"], ctx["seat"], ctx["user"])
 
     def _ai(self, ctx):
         p = ctx["params"]
@@ -236,7 +239,7 @@ class Move(Request):
         game = ctx["game"]
         return {"action": ctx["params"]["action"], "frame": ctx["frame"], "ai_moves": ctx["ai_moves"],
                 "winner": game.winner, "draw": game.draw,
-                "next_round": game.next_round_id() if game.finished else None}  # 真人對戰打完回到房間（2026-11-15）
+                "next_round": operations.retry_deadlock(game.next_round_id)() if game.finished else None}  # 真人對戰打完回到房間
 
 
 MAX_ACTION_QUERIES = 3  # 一次提問最多查幾步的 explain_action
@@ -314,8 +317,23 @@ def _game(ctx):
 
 def _detail(ctx):
     game = _game(ctx)
-    return {**operations.game_detail(ctx["module"], game, ctx["seat"], ctx["user"]),
+    return {**operations.game_detail(ctx["module"], game, ctx["seat"], ctx["user"], live=ctx.get("live", False)),
             "chat": operations.chat_messages(game, ctx["seat"], ctx["user"])}
+
+
+def _resume_ai(ctx):
+    game, module, p = _game(ctx), ctx["module"], ctx["params"]
+    game.refresh_from_db()
+    if game.game_type != module.key:
+        raise ValueError("房間已換遊戲")
+    if game.pvp and (not game.in_room(ctx["user"]) or
+                     (game.owner_id != ctx["user"].id and game.seat_of(ctx["user"]) is None)):
+        raise ValueError("座位已變更")
+    if len(game.actions) == p["count"] and not game.finished and game.started and not game.waiting:
+        if operations.open_table(game):
+            operations.table_advance(module, game, 0, p["model"], p["steps"], ctx["seat"])
+        operations.run_ai_turns(module, game, p["model"], p["steps"], ctx["seat"], expected=p["count"])
+    return {"resumed": len(game.actions) != p["count"]}
 
 
 def _join(ctx):
@@ -337,12 +355,13 @@ def _start_room(ctx):
     倒數結束後再讓 AI 的座位行動到輪到真人（撲克可能是 AI 先說話）。"""
     p = ctx["params"]
     game = operations.start_room(_game(ctx), ctx["user"])
-    realtime.notify(game)
-    operations.wait_for_start(game)
-    if operations.open_table(game):  # 撲克開放牌桌：倒數完發第一手（2026-11-16）
-        operations.table_advance(ctx["module"], game, 0, p["model"], p["steps"], ctx["seat"])
-    else:
-        operations.run_ai_turns(ctx["module"], game, p["model"], p["steps"], ctx["seat"])
+    with operations.ai_in_flight(game.pk):
+        realtime.notify(game)
+        operations.wait_for_start(game)
+        if operations.open_table(game):  # 撲克開放牌桌：倒數完發第一手
+            operations.table_advance(ctx["module"], game, 0, p["model"], p["steps"], ctx["seat"])
+        else:
+            operations.run_ai_turns(ctx["module"], game, p["model"], p["steps"], ctx["seat"])
     return {"game": game.summary()}
 
 
@@ -364,7 +383,7 @@ def _change_room(ctx):
     p = ctx["params"]
     module = games.get(p["game_type"])  # 房主可以換別的遊戲（2026-11-15）
     game, frame = operations.change_room(module, _game(ctx), ctx["user"], p["seat"], p["settings"])
-    seat = game.seat_of(ctx["user"])  # 房主可能在觀戰（撲克牌桌的觀戰席，2026-11-18 起每種遊戲都可以）
+    seat = operations.retry_deadlock(game.seat_of)(ctx["user"])  # 房主可能在觀戰
     return {"game": game.summary(), "my_seat": seat, "frame": frame}
 
 
@@ -413,6 +432,8 @@ def _leave_room(ctx):
 
 
 REQUESTS = {r.kind: r for r in [
+    OneStep("resume_ai", "resume_ai", "請接續第 {game_id} 盤第 {count} 步後尚未完成的 AI 回合。",
+            _resume_ai, params={"game_id": GAME_ID, "count": ("integer", "目前步數", "count")}),
     OneStep("home", "load_home", "使用者打開了首頁，請載入首頁的資料（未完成的對局、最近對局、戰績）。",
             lambda ctx: operations.home_context(ctx["user"]), game_scoped=False),
     OneStep("history", "load_history", "使用者打開了對局紀錄，篩選條件：遊戲「{game}」、結果「{result}」、房間（某一盤的編號，0 是不篩選）{room}、第 {page} 頁。請載入這一頁。",

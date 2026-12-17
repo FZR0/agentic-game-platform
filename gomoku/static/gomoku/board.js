@@ -7,7 +7,6 @@ window.GameBoard = (() => {
   const COLS = "ABCDEFGHIJKLMNO";
   const PAD = 36;
   const STARS = [[3, 3], [11, 3], [7, 7], [3, 11], [11, 11]];
-  const STONE = { B: "#111111", W: "#f8f8f8" };
   const SEAT_STONE = { 1: "B", 2: "W" };
 
   let CELL = 0;
@@ -20,9 +19,14 @@ window.GameBoard = (() => {
     ctx.globalAlpha = alpha;
     ctx.beginPath();
     ctx.arc(px, py, CELL * 0.44 * scale, 0, Math.PI * 2);
-    ctx.fillStyle = STONE[color];
+    const r = CELL * 0.46 * scale;
+    const shade = ctx.createRadialGradient(px - r * .35, py - r * .4, 0, px, py, r);
+    shade.addColorStop(0, color === "B" ? "#49515b" : "#ffffff");
+    shade.addColorStop(.62, color === "B" ? "#1b2129" : "#f5f4ed");
+    shade.addColorStop(1, color === "B" ? "#090d12" : "#cdcac2");
+    ctx.fillStyle = shade;
     ctx.fill();
-    ctx.strokeStyle = "#333333";
+    ctx.strokeStyle = color === "B" ? "#0c1018" : "#948873";
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.globalAlpha = 1;
@@ -120,7 +124,10 @@ window.GameBoard = (() => {
   function render(canvas, view, grow) {
     const ctx = canvas.getContext("2d");
     CELL = (canvas.width - PAD * 2) / (SIZE - 1);
-    ctx.fillStyle = "#e3b76a";
+    const wood = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    wood.addColorStop(0, "#f0cd98");
+    wood.addColorStop(1, "#d4a466");
+    ctx.fillStyle = wood;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = "#5a4320";
     ctx.fillStyle = "#5a4320";
@@ -173,7 +180,10 @@ window.GameBoard = (() => {
       ctx.arc(px, py, 5, 0, Math.PI * 2);
       ctx.fill();
     }
-    if (view.pending) stone(ctx, canvas, view.pending, SEAT_STONE[view.hoverSeat], 1, view.pending === popped ? grow : 1);
+    // 認輸沒有棋盤座標，不可用來計算棋子的漸層中心。
+    if (view.pending && view.pending !== "resign") {
+      stone(ctx, canvas, view.pending, SEAT_STONE[view.hoverSeat], 1, view.pending === popped ? grow : 1);
+    }
     if (view.hover) stone(ctx, canvas, view.hover, SEAT_STONE[view.hoverSeat], 0.4);
     if (view.chosen) chosenMark(ctx, canvas, view.chosen, SEAT_STONE[view.hoverSeat]);
     if (view.marks) {

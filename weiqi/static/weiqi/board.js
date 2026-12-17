@@ -7,7 +7,6 @@ window.GameBoard = (() => {
   const COLS = "ABCDEFGHJKLMNOPQRST";
   const PAD = 36;
   const STARS = { 19: [3, 9, 15], 13: [3, 6, 9], 9: [2, 4, 6] };
-  const STONE = { B: "#111111", W: "#f8f8f8" };
   const SEAT_STONE = { 1: "B", 2: "W" };
   const ACTION_TEXT = { pass: "虛手", resign: "認輸" };
 
@@ -29,9 +28,14 @@ window.GameBoard = (() => {
     ctx.globalAlpha = alpha;
     ctx.beginPath();
     ctx.arc(px, py, CELL * 0.46 * scale, 0, Math.PI * 2);
-    ctx.fillStyle = STONE[color];
+    const r = CELL * 0.46 * scale;
+    const shade = ctx.createRadialGradient(px - r * .35, py - r * .4, 0, px, py, r);
+    shade.addColorStop(0, color === "B" ? "#49515b" : "#ffffff");
+    shade.addColorStop(.62, color === "B" ? "#1b2129" : "#f5f4ed");
+    shade.addColorStop(1, color === "B" ? "#090d12" : "#cdcac2");
+    ctx.fillStyle = shade;
     ctx.fill();
-    ctx.strokeStyle = "#333333";
+    ctx.strokeStyle = color === "B" ? "#0c1018" : "#948873";
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.globalAlpha = 1;
@@ -121,7 +125,10 @@ window.GameBoard = (() => {
     const ctx = canvas.getContext("2d");
     SIZE = frame.size;
     CELL = (canvas.width - PAD * 2) / (SIZE - 1);
-    ctx.fillStyle = "#dcb36b";
+    const wood = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    wood.addColorStop(0, "#efd09b");
+    wood.addColorStop(1, "#dbaf74");
+    ctx.fillStyle = wood;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = "#4a3518";
     ctx.fillStyle = "#4a3518";

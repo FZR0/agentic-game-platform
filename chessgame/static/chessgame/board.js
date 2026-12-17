@@ -11,8 +11,8 @@ window.GameBoard = (() => {
   const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
   const PROMO = ["q", "r", "b", "n"];
   const PROMO_NAMES = { q: "后", r: "車", b: "象", n: "馬" };
-  const LIGHT = "#f0d9b5";
-  const DARK = "#b58863";
+  const LIGHT = "#e6ebf2";
+  const DARK = "#738caf";
   // 開局的 frame（和伺服器 ChessModule.frame(new_state) 一樣；chessgame.tests 會比對兩者，改規則或格式時要一起改）。
   // 玩家執白先下時，對局等第一步才建立，第一步只能靠這份資料標出可以走的格子
   const START = /*start-frame*/{"board":"RNBQKBNRPPPPPPPP................................pppppppprnbqkbnr","last":null,"to_move":1,"check":null,"legal":{"g1":["h3","f3"],"b1":["c3","a3"],"h2":["h3","h4"],"g2":["g3","g4"],"f2":["f3","f4"],"e2":["e3","e4"],"d2":["d3","d4"],"c2":["c3","c4"],"b2":["b3","b4"],"a2":["a3","a4"]},"promotions":[],"result":null}/*end-start-frame*/;
@@ -82,9 +82,9 @@ window.GameBoard = (() => {
     const glyph = GLYPH[ch.toLowerCase()] + "︎";
     ctx.lineJoin = "round";
     ctx.lineWidth = Math.max(2, CELL * 0.05);
-    ctx.strokeStyle = white ? "#1c1c1c" : "#f5f5f5";
+    ctx.strokeStyle = white ? "#172131" : "#f5f5f5";
     ctx.strokeText(glyph, cx, cy + CELL * 0.04);
-    ctx.fillStyle = white ? "#ffffff" : "#1c1c1c";
+    ctx.fillStyle = white ? "#ffffff" : "#172131";
     ctx.fillText(glyph, cx, cy + CELL * 0.04);
     ctx.restore();
   }

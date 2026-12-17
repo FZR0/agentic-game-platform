@@ -110,8 +110,13 @@ class Table:
             setattr(t, name, dict(getattr(self, name)))
         for name in ("actions", "board", "deck", "history"):
             setattr(t, name, list(getattr(self, name)))
-        for name in ("folded", "allin", "shown", "gone"):
+        t.seats = self.seats.copy() if isinstance(self.seats, list) else tuple(self.seats)
+        t.hole = {seat: list(cards) for seat, cards in self.hole.items()}
+        for name in ("folded", "allin", "shown", "gone", "humans"):
             setattr(t, name, set(getattr(self, name)))
+        for name in ("names", "_roles"):
+            if name in self.__dict__:
+                setattr(t, name, dict(getattr(self, name)))
         t.winnings = dict(self.winnings)
         return t
 

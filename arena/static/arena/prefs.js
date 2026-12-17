@@ -24,7 +24,7 @@ window.Prefs = (() => {
 
   function theme() {
     const value = read(THEME_KEY);
-    return value === "light" || value === "dark" ? value : "system";
+    return value === "light" || value === "system" ? value : "dark";
   }
 
   function setTheme(value) {
@@ -154,20 +154,12 @@ window.Prefs = (() => {
         game: $("prefs-room-game").value, lock: $("prefs-room-lock").value, equity_table: $("prefs-room-equity").value,
       }));
       saved();
-      updateCreateRoomLinks();
+      window.dispatchEvent(new Event("arena:room-defaults"));
     });
     // 點對話框外面（::backdrop）也關閉
     dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
   }
   document.querySelectorAll("[data-open-settings]").forEach((button) => button.addEventListener("click", openDialog));
-
-  // 首頁的「建立對戰房間」：照房間預設的遊戲開
-  function updateCreateRoomLinks() {
-    const game = roomDefaults().game;
-    if (!game) return;
-    document.querySelectorAll("a[data-create-room]").forEach((link) => { link.href = `/${game}/?room=new`; });
-  }
-  updateCreateRoomLinks();
 
   // ---- 頭像選單：點外面或按 Esc 收起（2026-12-01） ----
   document.addEventListener("click", (event) => {

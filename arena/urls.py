@@ -16,6 +16,7 @@ urlpatterns = [
     path("api/<slug:game_key>/models/", views.api_models, name="models"),
     path("api/<slug:game_key>/games/", views.api_games, name="games"),
     path("api/<slug:game_key>/games/<int:game_id>/", views.api_game_detail, name="game_detail"),
+    path("api/<slug:game_key>/games/<int:game_id>/resume_ai/", views.api_resume_ai, name="resume_ai"),
     path("api/<slug:game_key>/games/<int:game_id>/move/", views.api_game_move, name="game_move"),
     path("api/<slug:game_key>/games/<int:game_id>/end/", views.api_game_end, name="game_end"),
     path("api/<slug:game_key>/games/<int:game_id>/room/", views.api_room_settings, name="room_settings"),

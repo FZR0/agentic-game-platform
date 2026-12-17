@@ -13,42 +13,9 @@
       <a class="more-link" href="{% url 'arena:join' %}">重新整理</a>
     </div>
     {% if rooms %}
-    <ul class="row-list room-list">
-      {% for room in rooms %}
-      <li class="game-row">
-        <img class="row-icon" src="{% static room.module.icon %}?v={{ asset_version }}" alt="" width="80" height="50">
-        <div class="row-main">
-          <div class="row-title">
-            <strong>{{ room.module.name }}</strong>
-            {% if room.locked %}<span class="result ended" title="要輸入房間密碼才能加入或觀戰">🔒 上鎖</span>{% else %}<span class="result win">公開</span>{% endif %}
-            {% if room.mine %}<span class="result unfinished">你在這個房間</span>{% endif %}
-          </div>
-          <div class="row-meta">
-            <span>房間編號 {{ room.code }}</span>
-            {% if room.owner %}<span>房主 {{ room.owner }}</span>{% endif %}
-            <span>{{ room.seats }}</span>
-            {% if room.watching %}<span>觀戰 {{ room.watching }} 人</span>{% endif %}
-            <span class="room-status">{{ room.status }}</span>
-          </div>
-        </div>
-        <div class="row-actions">
-          {% if room.mine %}
-          <a class="button primary" href="{{ room.url }}">回到房間</a>
-          {% else %}
-          <form method="post" action="{% url 'arena:join' %}" class="room-join">
-            {% csrf_token %}<input type="hidden" name="code" value="{{ room.code }}">
-            {% if room.locked %}<input type="password" name="password" placeholder="房間密碼" aria-label="{{ room.code }} 的房間密碼"
-              maxlength="12" autocomplete="off" required>{% endif %}
-            <button type="submit" name="action" value="join" class="button primary">加入</button>
-            <button type="submit" name="action" value="watch" class="button">觀戰</button>
-          </form>
-          {% endif %}
-        </div>
-      </li>
-      {% endfor %}
-    </ul>
+    {% include "arena/_room_list.html" %}
     {% else %}
-    <p class="muted">現在沒有開著的房間。到<a href="{% url 'arena:home' %}#create-room">首頁</a>按「建立對戰房間」自己開一間。</p>
+    <p class="muted">現在沒有開著的房間。到<a href="{% url 'arena:home' %}#create-room">多人對戰</a>選遊戲開房。</p>
     {% endif %}
   </section>
 
@@ -67,5 +34,5 @@
       </div>
     </form>
   </section>
-  <p class="account-switch">想自己開一盤？到<a href="{% url 'arena:home' %}#create-room">首頁</a>按「建立對戰房間」。</p>
+  <p class="account-switch">想自己開一盤？到<a href="{% url 'arena:home' %}#create-room">多人對戰</a>選遊戲開房。</p>
 {% endblock %}

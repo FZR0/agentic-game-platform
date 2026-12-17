@@ -6,8 +6,7 @@
 - wait_for_vpn（VPN 版）：連不上研究用伺服器時，等使用者自己打開 FortiClient 連好學校的 VPN（按 S 不等、按 Q 結束）。
   不替使用者打開 FortiClient（使用者決定，2026-11-08）。
 - run：以公開模式（GAME_PUBLIC=1：DEBUG 關閉、只接受通道網址，見 config/settings.py）啟動網站，只聽 127.0.0.1，
-  別台電腦只能經過通道連進來；再開臨時通道（`cloudflared tunnel --url`，不需要 Cloudflare 帳號），印出並打開
-  https://<隨機>.trycloudflare.com。
+  別台電腦只能經過通道連進來。臨時網址通過連線測試才用它開啟瀏覽器，否則開本機網址。
 
 網站和 cloudflared 放進同一個 Windows 工作物件（tools/local_ollama.KillOnExit）：按 Enter、關閉視窗
 或被強制結束時一起停止，不會留下一個對外公開的網站。每次啟動網址都不一樣；臨時通道沒有穩定性保證，只適合測試。
@@ -142,6 +141,8 @@ def run(group, port, open_browser=True, over_tcp=False):
         print("網站沒有在 30 秒內啟動，請看上面的錯誤訊息。")
         return 1
 
+    local_url = f"http://localhost:{port}/"
+    print(f"本機網址（這台電腦可以直接開啟）：{local_url}", flush=True)
     protocol = ["--protocol", "http2"] if over_tcp else []
     cmd = [str(CLOUDFLARED_EXE), "tunnel", "--no-autoupdate", *protocol, "--url", f"http://127.0.0.1:{port}"]
     url = None
@@ -161,21 +162,30 @@ def run(group, port, open_browser=True, over_tcp=False):
             if rate_limited:
                 print(f"等 {wait} 秒再試...")
             time.sleep(wait)
+    browser_url = local_url
     if url:
+        # cloudflared 印出網址時，DNS 或通道可能還沒就緒。測試靜態檔，避免觸發 AI。
+        print("正在確認對外網址能否連回網站...", flush=True)
+        available = wait_until(f"{url}/static/arena/style.css", 5)
         print("\n" + "=" * 60)
         print(f"  對外網址：{url}")
-        print("  把這個網址傳給朋友：註冊、登入或以遊客身分進入後，到「房間列表」加入，或用房間編號、邀請連結加入對局。")
+        if available:
+            browser_url = url
+            print("  對外連線成功，可把對外網址傳給朋友，再用房間編號加入。")
+        else:
+            print("  本機暫時連不上對外網址，可能是 DNS 或通道尚未就緒。")
+            print("  通道仍在執行，網站仍可能對外公開。請稍後確認對外網址可用再分享。")
         # 後台只能在這台電腦打開（arena.accounts.PublicSiteMiddleware；2026-11-09）
         print(f"  管理員後台（登入紀錄、線上訪客，只能在這台電腦打開）：http://localhost:{port}/admin/")
         print("=" * 60)
         print("關掉網站：按 Enter，或直接關閉這個視窗，網站和通道會一起停止。")
-        # 自己也用通道網址玩：邀請連結是用網址列的網址組成的，用 localhost 開的話朋友點不進來
-        if open_browser:
-            webbrowser.open(url)
     else:
         reason = ("Cloudflare 還在限制申請次數，過幾分鐘再開一次啟動器" if rate_limited
                   else "可能連不上 Cloudflare")
         print(f"試了 {TUNNEL_TRIES} 次都沒有拿到通道網址，{reason}。網站仍在本機執行（http://localhost:{port}/）；按 Enter 結束。")
+    if open_browser:
+        print(f"正在開啟 {browser_url}", flush=True)
+        webbrowser.open(browser_url)
     try:
         input()
     except (EOFError, KeyboardInterrupt):

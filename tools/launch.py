@@ -8,7 +8,7 @@
 啟動檔只負責找 Python 和第一次建立 .venv，而且只放 ASCII：.bat 裡有中文時，新開的主控台會讀錯位置，
 把半行中文當成指令執行（docs/交接.md 第 7 節）。其餘步驟都在這裡：補裝套件、下載私人資料與設定 AI 伺服器位址（2026-10-21）、設定這台電腦的 SQL Server、更新資料庫、
 搬 db.sqlite3 的舊對局、檢查並下載遊戲引擎、
-檢查 AI 伺服器，最後以公開模式啟動網站並開 Cloudflare 臨時通道（tools/start_tunnel.run），打開通道網址。
+檢查 AI 伺服器，最後以公開模式啟動網站並開 Cloudflare 臨時通道（tools/start_tunnel.run），外網未就緒時開本機網址。
 網站、通道和這次啟動的本機 Ollama 都在這個視窗結束時一起停止。
 """
 import argparse
@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import urllib.request
+import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,7 +50,10 @@ def main():
     # 檢查用 CSS 檔：每個頁面都交給 AI 助理（2026-10-28），首頁第一次要等模型十幾秒，
     # 檢查會逾時、誤以為伺服器沒開，而且每試一次就多叫一次模型
     if responds(f"http://127.0.0.1:{args.port}/static/arena/style.css"):
-        print(f"網站已經在另一個視窗執行（埠 {args.port}），對外網址在那個視窗裡。要重開的話先關掉那個視窗。")
+        url = f"http://localhost:{args.port}/"
+        print(f"網站已經在另一個視窗執行，請保留原視窗。本機網址：{url}")
+        if not args.no_browser:
+            webbrowser.open(url)
         input("按 Enter 結束。")
         return 0
     if args.ai == "local":

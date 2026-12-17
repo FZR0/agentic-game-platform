@@ -894,6 +894,8 @@ play_move 的 reason 用繁體中文一句話說明，只能提到工具結果�
         """這手牌還沒結束時，AI 的思路（含底牌與勝率）只顯示它做了什麼。"""
         result = []
         for note in notes:
+            if not 0 <= note["index"] < len(state.actions):
+                continue  # 舊存檔的孤立筆記不可送出，避免越界或洩露底牌。
             if note["index"] < state.hand_start or state.hand_over or state.left:  # 離場後牌局結束，可以看
                 result.append(note)
             else:

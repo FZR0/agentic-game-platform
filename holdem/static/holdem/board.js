@@ -312,8 +312,8 @@ window.GameBoard = (() => {
     const { W, H, cx, cy } = G;
     const [rx, ry] = [G.frx, G.fry];
     const room = ctx.createRadialGradient(cx, cy, 60, cx, cy, W * 0.62);
-    room.addColorStop(0, "#26332c");
-    room.addColorStop(1, "#141b17");
+    room.addColorStop(0, "#203049");
+    room.addColorStop(1, "#0e1521");
     ctx.fillStyle = room;
     ctx.fillRect(0, 0, W, H);
     ctx.save();
@@ -322,10 +322,10 @@ window.GameBoard = (() => {
     ctx.shadowOffsetY = 8;
     ctx.beginPath();
     ctx.ellipse(cx, cy, rx + 7, ry + 7, 0, 0, Math.PI * 2);
-    const wood = ctx.createLinearGradient(0, cy - ry, 0, cy + ry);
-    wood.addColorStop(0, "#8a5a2b");
-    wood.addColorStop(1, "#5c3a1a");
-    ctx.fillStyle = wood;
+    const rail = ctx.createLinearGradient(0, cy - ry, 0, cy + ry);
+    rail.addColorStop(0, "#52647e");
+    rail.addColorStop(1, "#28384e");
+    ctx.fillStyle = rail;
     ctx.fill();
     ctx.restore();
     ctx.beginPath();
@@ -336,8 +336,8 @@ window.GameBoard = (() => {
     ctx.beginPath();
     ctx.ellipse(cx, cy, rx - 6, ry - 6, 0, 0, Math.PI * 2);
     const felt = ctx.createRadialGradient(cx, cy - 20, 20, cx, cy, rx);
-    felt.addColorStop(0, "#2a9a5c");
-    felt.addColorStop(1, "#16603a");
+    felt.addColorStop(0, "#168669");
+    felt.addColorStop(1, "#08493f");
     ctx.fillStyle = felt;
     ctx.fill();
     ctx.lineWidth = 2;
@@ -473,11 +473,11 @@ window.GameBoard = (() => {
       ctx.globalAlpha = s.out ? 0.35 : fading;
       roundRect(ctx, x - bw / 2, y - bh / 2, bw, bh, plateRadius);
       if (turn) {
-        ctx.fillStyle = "#fff4cc";
+        ctx.fillStyle = "#c5f688";
       } else {
         const plate = ctx.createLinearGradient(0, y - bh / 2, 0, y + bh / 2);
-        plate.addColorStop(0, "#353b3f");
-        plate.addColorStop(1, "#24282b");
+        plate.addColorStop(0, "#344860");
+        plate.addColorStop(1, "#172334");
         ctx.fillStyle = plate;
       }
       ctx.save();
@@ -639,7 +639,7 @@ window.GameBoard = (() => {
       input.setAttribute("aria-label", "加注到的金額");
       const amount = () => clamp(Number(input.value) || low);
       const commit = () => playAction(amount() >= high ? "allin" : `raise ${amount()}`);
-      const raise = button("", commit, enabled);
+      const raise = button("", commit, enabled, "raise");
       const show = () => { raise.textContent = `加注到 ${amount()}`; };
       input.addEventListener("input", show);
       input.addEventListener("keydown", (event) => {

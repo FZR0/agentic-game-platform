@@ -1,4 +1,4 @@
-{% extends "arena/base.html" %}
+{% extends "arena/base.html" %}{% load static %}
 {% block title %}對局紀錄｜益智遊戲 AI 教練{% endblock %}
 {% block content %}
   {% if room %}
@@ -7,6 +7,29 @@
   <p class="list-count">這個房間打完的每一盤都在這裡，雙方都能按「復盤」檢討自己的那一方。<a href="?">看全部對局</a></p>
   {% else %}
   <h1 class="page-title">對局紀錄</h1>
+
+  {% if any_finished %}
+  <details class="history-stats">
+    <summary class="section-title">我的戰績</summary>
+    <ul class="stats">
+      {% for s in stats %}
+      <li class="stat-row">
+        <img class="stat-icon" src="{% static s.module.icon %}?v={{ asset_version }}" alt="" width="48" height="30">
+        <span class="stat-name">{{ s.module.name }}</span>
+        {% if s.finished %}
+        <span class="stat-counts">
+          <b class="win">{{ s.win }} 勝</b> <b class="loss">{{ s.loss }} 負</b>{% if s.draw %} <b class="draw">{{ s.draw }} 和</b>{% endif %}
+        </span>
+        <span class="stat-bar" title="勝率 {{ s.rate }}%"><span style="width: {{ s.rate }}%"></span></span>
+        <span class="stat-rate">{{ s.rate }}%</span>
+        {% else %}
+        <span class="stat-empty">還沒下完過</span>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
 
   <div class="filters">
     <nav class="chips" aria-label="依遊戲篩選">

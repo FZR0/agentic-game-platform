@@ -26,7 +26,7 @@ const seatName = (seat) => {
 const actionText = (action) => GameBoard.actionText?.(action) ?? action;
 const STEP = CONFIG.stepWord; // 「第幾手」的單位：棋類是「手」，撲克是「步」（「第 3 手」在撲克是第 3 手牌）
 // 頂端列的下拉面板，同時只開一個；參考表（撲克的勝率表）只有部分遊戲有
-const POPOVERS = ["rules-panel", "reference-panel", "settings-panel"].filter((id) => $(id));
+const POPOVERS = ["more-panel", "rules-panel", "reference-panel", "settings-panel"].filter((id) => $(id));
 const REVIEW_HINT = "對局結束後按上方的「復盤」，會檢查你的每一步，列出關鍵時刻和小失誤。";
 
 const state = {
@@ -50,6 +50,7 @@ const state = {
   hoverHighlight: null, // 滑過說明中的座標時暫時標示的點
   unread: 0, // AI 教練收起時累積的新思路數
   hiddenNotes: false, // 有被遮住的 AI 思路（撲克的底牌），復盤時要重新載入
+  liveHistoryMissing: false,
   pvp: false, // 真人對戰（2026-11-05）：對手也是真人，對局中不能用 AI 教練
   players: {}, // 真人對戰的 {座位: 使用者名稱}；null 是還在等人加入
   spectators: [], // 觀戰的人的使用者名稱（玩家列表用，2026-11-13）
@@ -64,8 +65,16 @@ const state = {
   chatSeen: 0, // 聊天室收起時已經看過的最後一則訊息編號，用來算未讀
   chatSending: false,
 };
-// 說明一次只送一個請求給 Ollama，依序產生
-let narrationQueue = Promise.resolve();
+// 同一時間只產生一則說明。可見的復盤項目優先，避免長局塞滿模型佇列。
+const narrationQueue = new Map();
+let narrating = false;
+const narrationObserver = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    const job = narrationQueue.get(entry.target);
+    if (job) job.visible = entry.isIntersecting;
+  }
+  runNarrations();
+});
 // 真人對戰打完、幾秒後回到房間（下一盤）的計時器（2026-11-15）；null＝沒有要回去
 let returnTimer = null;
 const RETURN_DELAY_MS = 4000;
@@ -86,6 +95,20 @@ function storageSet(key, value) {
   }
 }
 
+class ApiError extends Error {
+  constructor(message, status, serverMessage = false) {
+    super(message);
+    this.status = status;
+    this.serverMessage = serverMessage;
+  }
+}
+
+function actionErrorMessage(err, action) {
+  if (err.status >= 400 && err.status < 500) return err.message;
+  if (err.status === 503 && err.serverMessage) return err.message;
+  return `無法確認${action}結果：${err.message}。請重新整理確認。`;
+}
+
 async function api(path, body) {
   const options = body === undefined ? {} : {
     method: "POST",
@@ -103,11 +126,11 @@ async function api(path, body) {
     data = await res.json();
   } catch (err) {
     // 看不到的對局（不在房間裡、被請離開）是 404 網頁，不是伺服器出錯（2026-11-20）
-    if (res.status === 404) throw new Error("找不到這盤對局，或你已經不在這個房間裡");
+    if (res.status === 404) throw new ApiError("找不到這盤對局，或你已經不在這個房間裡", 404);
     // 伺服器程式出錯時回傳的是錯誤網頁、不是 JSON；給玩家看得懂的訊息，細節在伺服器視窗
-    throw new Error(`伺服器發生錯誤（${res.status}），這一步沒有存檔`);
+    throw new ApiError(`伺服器發生錯誤（${res.status}）`, res.status);
   }
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (!res.ok) throw new ApiError(data.error || res.statusText, res.status, Boolean(data.error));
   showProblem(data.ai_problem);
   // 查得出 AI 伺服器的問題時，說明已經講了，不再重複一般的提示
   if (!data.ai_problem) showNotice(data.handled?.notice);
@@ -172,7 +195,7 @@ function draw() {
   if (chosen) $("place-confirm-text").textContent = `已選 ${actionText(chosen)}`;
   GameBoard.draw(canvas, {
     frame: state.frames[n],
-    actions: state.actions.slice(0, n),
+    actions: state.pvp && !state.reviewing ? state.actions : state.actions.slice(0, n),
     showNumbers: state.showNumbers,
     hover: chosen ? null : state.hover,
     hoverSeat: state.human,
@@ -185,12 +208,20 @@ function draw() {
 
 // ---- AI 教練面板 ----
 
+const NARROW = window.matchMedia("(max-width: 880px)");
+
 function setCoachOpen(open, remember = true) {
+  const returnFocus = !open && $("coach").contains(document.activeElement);
   $("coach").hidden = !open;
+  updateCoachPreview();
   $("app").classList.toggle("coach-open", open);
   $("coach-toggle").setAttribute("aria-expanded", String(open));
-  if (open) setUnread(0);
-  if (remember) storageSet(COACH_KEY, open ? "1" : "0");
+  if (open) {
+    if (NARROW.matches && chatOpen()) setChatOpen(false);
+    setUnread(0);
+  }
+  if (returnFocus) $("coach-toggle").focus({ preventScroll: true });
+  if (remember && !NARROW.matches) storageSet(COACH_KEY, open ? "1" : "0");
 }
 
 function setUnread(n) {
@@ -217,6 +248,10 @@ function updateAskAvailability() {
 // 頂端列的「歷史對局」「設定」下拉面板：同時只開一個，點外面或按 Esc 關閉
 function setPopover(id, open) {
   $(id).hidden = !open;
+  if (id === "settings-panel") {
+    $("room-options").setAttribute("aria-expanded", String(open));
+    if (open) $(id).scrollTop = 0;
+  }
   document.querySelector(`[aria-controls="${id}"]`).setAttribute("aria-expanded", String(open));
 }
 
@@ -271,15 +306,28 @@ function scheduleDeal() {
       || !frame.hand || frame.live < 2 || dealFor === frame.hand) return;
   dealFor = frame.hand;
   const round = state.round;
+  const gameId = state.gameId;
+  const hand = frame.hand;
   clearTimeout(dealTimer);
-  dealTimer = setTimeout(async () => {
-    if (round !== state.round || state.frames.at(-1)?.hand !== dealFor) return;
-    try {
-      await api(`games/${state.gameId}/deal/`, { hand: dealFor, ...agentOptions() });
-    } catch (err) {
-      setStatus(`沒有發下一手：${err.message}`);
+  let attempts = 0;
+  const deal = async () => {
+    const latest = state.frames.at(-1);
+    if (round !== state.round || gameId !== state.gameId || state.over || state.reviewing || state.closed
+        || !roomStarted() || latest?.hand !== hand || !latest.hand_over || latest.live < 2) return;
+    if (state.busy || state.starting) {
+      dealTimer = setTimeout(deal, 1000);
+      return;
     }
-  }, TABLE_DELAY_MS);
+    try {
+      attempts++;
+      await api(`games/${gameId}/deal/`, { hand, ...agentOptions() });
+    } catch (err) {
+      if (round !== state.round || gameId !== state.gameId) return;
+      setStatus(`沒有發下一手：${err.message}`);
+      if (attempts < 3) dealTimer = setTimeout(deal, attempts * 5000);
+    }
+  };
+  dealTimer = setTimeout(deal, TABLE_DELAY_MS + (state.owner ? 0 : 2000 + Math.random() * 2000));
 }
 
 const inRoom = () => state.pvp && !state.watching && !state.closed && !state.reviewing && state.gameId !== null
@@ -287,41 +335,51 @@ const inRoom = () => state.pvp && !state.watching && !state.closed && !state.rev
 
 function updateButtons() {
   $("new-game").disabled = state.busy;
+  $("app").classList.toggle("is-review", state.reviewing);
+  $("app").classList.toggle("in-lobby", inLobby());
+  const playingInRoom = state.pvp && state.gameId !== null && !state.over;
+  $("opponent-field").hidden = playingInRoom;
+  $("new-game").hidden = playingInRoom;
+  $("settings-title").textContent = state.pvp && !state.reviewing ? "房間設定" : "對局設定";
+  updateCoachPreview();
+  for (const tab of ["moments", "ask"]) $("tab-btn-" + tab).hidden = !state.reviewing;
   const review = $("start-review");
+  review.hidden = state.reviewing || (state.watching && !inRoom());
   review.textContent = inRoom() ? "對戰紀錄" : "復盤";
   // 觀戰的人沒有座位，復盤是從某一方的角度分析的，所以不能用（結束後可以用 ◀ ▶ 回看）
   // 房主在開始前關掉的房間一步都沒下，沒有東西可以復盤
   review.disabled = !inRoom() && (state.busy || state.reviewing || state.gameId === null || coachLocked()
     || state.watching || state.closed || returnTimer !== null);
   // 房間裡（真人對戰的頁面，從「對戰紀錄」打開的復盤除外）完全不出現 AI 教練（2026-11-16 使用者要求「隱藏＋停用，到非房間才能打開」）
-  const roomPage = state.pvp && !state.reviewing;
+  const roomPage = state.pvp && (!state.reviewing || state.watching);
   $("coach-toggle").hidden = roomPage;
   $("coach-toggle").disabled = roomPage || coachLocked();
   $("coach-toggle").title = coachLocked() ? "真人對戰中不能使用 AI 教練，對局結束後就可以復盤" : "";
   if (roomPage && !$("coach").hidden) setCoachOpen(false, false); // 自動收起不算使用者的選擇，不記下來（2026-12-02）
-  document.querySelectorAll("#game-actions button").forEach((b) => { b.disabled = state.busy || !humanTurn(); });
+  document.querySelectorAll("#game-actions button, #secondary-actions button").forEach((b) => { b.disabled = state.busy || !humanTurn(); });
   // 「結束（不計勝負）」只在有存檔、還沒結束的對局顯示；玩家先下而還沒下第一步時沒有存檔，不必結束。
   // 真人對戰不能不計勝負（快輸的一方按了就能讓輸棋不算），要結束請認輸
   $("end-game").hidden = state.gameId === null || state.over || state.reviewing || state.pvp;
   // 撲克真人房間的房主禁用了勝率表（2026-11-18）：按鈕收起來，打開著的也關掉
   if ($("reference-toggle")) {
     const banned = state.pvp && state.settings?.equity_table === "hide";
-    $("reference-toggle").closest(".menu").hidden = banned;
+    $("reference-toggle").hidden = banned;
     if (banned && !$("reference-panel").hidden) setPopover("reference-panel", false);
   }
   $("end-game").disabled = state.busy;
-  $("room-start").hidden = !(state.pvp && state.owner && state.gameId !== null
-    && !state.over && !waitingForPlayers() && state.startsAt === null);
-  const seated = tableSeated().length;
-  $("start-room").disabled = state.busy || state.starting || (isTable() && seated < 2);
-  $("room-start").querySelector("p").textContent = isTable()
-    ? (seated < 2 ? "牌桌上要有兩個人以上（可以補 AI）才能開始。" : `牌桌上有 ${seated} 人。準備好就按「開始」，倒數 3 秒後開始。`)
-    : "大家都到齊了。準備好就按「開始」，倒數 3 秒後開始。";
+  const ready = isTable() ? tableSeated().length >= 2 : !waitingForPlayers();
+  $("room-start").hidden = !inLobby() || !state.owner;
+  $("start-room").disabled = state.busy || state.starting || !ready;
+  $("room-start").querySelector("p").textContent = ready ? "準備就緒，開始後倒數 3 秒。"
+    : isTable() ? "至少 2 人上桌才能開始。" : "邀請朋友加入，或替空位補 AI。";
+  $("invite").classList.toggle("invite-first", !ready && inLobby());
   // 房主在房間大廳換遊戲（2026-11-15）
   $("room-game-field").hidden = !(canChangeRoom() || canSwitchTable());
-  $("room-game").disabled = state.busy;
+  $("room-game").disabled = state.busy || state.starting;
   const locked = roomSettingsLocked();
-  document.querySelectorAll("#opponent, #human-seat, .game-setting").forEach((el) => { el.disabled = locked; });
+  for (const el of document.querySelectorAll("#opponent, #human-seat, .game-setting, #human-seats")) {
+    el.disabled = locked || state.busy || state.starting;
+  }
   $("room-settings-note").hidden = !locked;
   $("room-settings-note").textContent = canSwitchTable()
     ? "牌局進行中：換遊戲會先結束這場牌局（不計勝負）；其他設定要按「結束牌局」回到房間大廳才能改。"
@@ -380,16 +438,33 @@ function updateOpponentFields() {
 
 function resetView(human, settings, actions, frames, pvp = false, players = {}, watching = false) {
   state.round += 1;
+  state.version = "";
+  clearTimeout(recoverTimer);
+  recoverKey = null;
+  recovering = null;
+  narrationObserver?.disconnect();
+  narrationQueue.clear();
   closeSocket();
+  clearTimeout(dealTimer);
+  dealFor = null;
+  $("retry-review").hidden = true;
   clearTimeout(returnTimer);
   returnTimer = null;
   Object.assign(state, {
     human, settings, actions, frames, over: false, reviewing: false, viewAt: 0, marks: null,
-    hover: null, chosen: null, highlight: null, hoverHighlight: null, hiddenNotes: false, pvp, players, watching, owner: false,
+    hover: null, chosen: null, highlight: null, hoverHighlight: null, hiddenNotes: false, liveHistoryMissing: false, pvp, players, watching, owner: false,
     startsAt: null, starting: false, spectators: [], aiSeats: [], hostSeat: null, ownerName: null, closed: false, locked: false, roomPassword: "", table: null, myToken: null,
   });
   stopCountdown(); // 聊天不清掉：房主改房間設定時仍是同一個房間；開新局時由 newGame 清掉
   $("invite").hidden = true;
+  $("invite").open = false;
+  $("invite-qr").hidden = true;
+  $("qr-invite").setAttribute("aria-expanded", "false");
+  $("qr-invite").textContent = "顯示 QR 碼";
+  $("room-members").open = false;
+  $("room-lock-password").value = "";
+  $("review-ticks").replaceChildren();
+  $("coach-preview").hidden = true;
   if (pvp) setCoachOpen(false, false); // 自動收起，不記下來
   setUnread(0);
   $("ai-log").replaceChildren();
@@ -468,15 +543,15 @@ function statusAfterMove(data) {
   if (data.winner || data.draw || data.ended) finishGame(data.winner, data.draw, state.pvp ? data.next_round : null);
   else if (waitingForPlayers()) {
     setStatus(state.owner
-      ? "等朋友加入中…把房間編號傳給朋友（上鎖的話連房間密碼一起）。按「開始」之前都可以在「設定」改設定或換遊戲，改了馬上套用到這個房間。"
-      : "等朋友加入中…大家到齊後，由房主按「開始」。");
+      ? "等待玩家入座"
+      : "等待其他玩家入座，到齊後由房主開始。");
   }
   else if (isTable() && state.startsAt === null) {
     const seat = myTableSeat() === null ? "按「上桌」坐下（座位隨機）。" : "你已經上桌了。";
     setStatus(state.owner ? `${seat}房主可以補 AI；牌桌上有兩個人以上就能按「開始」。` : `${seat}等房主按「開始」…`);
   }
   else if (state.pvp && state.startsAt === null) {
-    setStatus(state.owner ? "大家都到齊了，按「開始」開始對局。" : "大家都到齊了，等房主按「開始」…");
+    setStatus(state.owner ? "玩家已到齊" : "大家都到齊了，等房主按「開始」…");
   }
   else if (!roomStarted()) setStatus("倒數中，馬上開始…");
   else if (isTable() && currentFrame()?.hand_over) {
@@ -496,13 +571,19 @@ function statusAfterMove(data) {
 function showInvite(code) {
   if (state.watching && !isTable() && !state.owner) code = ""; // 房主觀戰時也要能邀人（撲克開放牌桌的房間裡的人都能看密碼）
   $("invite").hidden = !code;
+  if (!code) $("room-code").textContent = "";
   if (!code) return;
   $("room-code").textContent = code;
+  const localOnly = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  $("local-invite").hidden = !localOnly;
+  $("invite-link").parentElement.hidden = localOnly;
+  if (localOnly) return; // 本機網址在朋友的裝置上只會連回他們自己。
   // 兩顆按鈕每次都設：Firefox 重新整理時會把舊連結填回輸入框，放在下面的提早返回之後就一直是隱藏的（2026-12-03 審查）
   $("share-invite").hidden = !navigator.share; // 分享選單只有 https（或 localhost）而且瀏覽器支援時才有
   $("qr-invite").hidden = typeof qrcode !== "function"; // vendor/qrcode.js 沒載到就不提供
   const link = `${window.location.origin}/join/${code}/`;
   if ($("invite-link").value === link) return; // 每次推送都會呼叫，連結沒變就不必重畫 QR 碼
+  $("copy-invite").textContent = "複製連結";
   $("invite-link").value = link;
   if (!$("invite-qr").hidden) drawInviteQr();
 }
@@ -519,10 +600,66 @@ function drawInviteQr() {
 
 let socket = null;
 let socketRetry = null;
+let offlineTimer = null;
+let recoverTimer = null;
+let recovering = null;
+let recoverKey = null;
+
+// 收到 AI 回合時先讓正常的落子請求完成；斷線或重啟後由第一個仍在線的玩家補送。
+function recoverTurn(data, delayOverride = null) {
+  if (!data.needs_ai || (state.watching && !state.owner) || state.over || state.reviewing) {
+    clearTimeout(recoverTimer);
+    recoverKey = null;
+    return;
+  }
+  const { round, gameId, pvp } = state;
+  const count = data.game.action_count;
+  const key = round + "/" + gameId + "/" + count;
+  if (recovering === key || recoverKey === key) return;
+  clearTimeout(recoverTimer);
+  recoverKey = key;
+  recoverTimer = setTimeout(async () => {
+    recoverKey = null;
+    if (round !== state.round || state.over || count !== state.actions.length) return;
+    if (state.busy || state.starting || !roomStarted()) {
+      recoverTimer = setTimeout(() => recoverTurn(data), 1000);
+      return;
+    }
+    recovering = key;
+    try {
+      const response = await api(`games/${gameId}/resume_ai/`, { count, ...agentOptions() });
+      if (round !== state.round) return;
+      if (response.refresh) {
+        if (!pvp && count === state.actions.length) await openGame(gameId, "resume");
+        return;
+      }
+      if (count !== state.actions.length) return;
+      if (!pvp && response.resumed) await openGame(gameId, "resume");
+      else if (!response.resumed && (response.active || response.retry_after) && round === state.round && count === state.actions.length) {
+        const delay = response.retry_after ? Math.min(3, Math.max(1, response.retry_after)) * 1000 : 10000;
+        recoverTimer = setTimeout(() => {
+          if (round !== state.round || gameId !== state.gameId || count !== state.actions.length
+              || state.over || (pvp && state.startsAt === null)) return;
+          recoverTurn(data, 0);
+        }, delay);
+      } else if (!response.resumed) setStatus("回合未能接續，請重新載入對局。");
+    } catch (err) {
+      if (round === state.round) {
+        setStatus(`接續 AI 回合失敗：${err.message}，將自動重試。`);
+        recoverTimer = setTimeout(() => recoverTurn(data), 10000);
+      }
+    } finally {
+      if (recovering === key) recovering = null;
+    }
+  }, delayOverride ?? (data.ai_active ? 10000 : pvp ? (data.game.starts_in || 0) * 1000 + (state.owner ? 3000 : 6500 + Math.random() * 2000) : 0));
+}
 let pendingUpdate = null; // 自己的請求還沒回來時收到的推送，等請求回來再套用（否則同一步會加兩次）
 
 function closeSocket() {
+  clearTimeout(offlineTimer);
+  $("connection-status").hidden = true;
   clearTimeout(socketRetry);
+  pendingUpdate = null;
   if (socket) {
     socket.onclose = null;
     socket.close();
@@ -530,15 +667,23 @@ function closeSocket() {
   socket = null;
 }
 
-// 連到 ws/games/<編號>/：有人下了一步或加入時，伺服器送來這個座位看到的整盤棋；斷線時每 3 秒重連一次
-function openSocket(gameId) {
-  closeSocket();
+// 每條連線從完整行動清單開始，後續只接收新增行動和這個座位當前的畫面。
+function openSocket(gameId, retry = false) {
+  if (!retry) closeSocket();
   const round = state.round;
   const scheme = window.location.protocol === "https:" ? "wss" : "ws";
-  socket = new WebSocket(`${scheme}://${window.location.host}/ws/games/${gameId}/`);
+  let parts = "";
+  let actions = [];
+  socket = new WebSocket(`${scheme}://${window.location.host}/ws/games/${gameId}/?sync=2`);
   socket.onmessage = (event) => {
-    if (round !== state.round) return;
-    const data = JSON.parse(event.data);
+    if (round !== state.round || event.target !== socket) return;
+    let data = JSON.parse(event.data);
+    if (data.type === "part") {
+      parts += data.text;
+      if (!data.last) return;
+      data = JSON.parse(parts);
+      parts = "";
+    }
     if (data.type === "chat") {
       renderChat(data.chat); // 聊天不會加步數，不必等自己的請求回來
       return;
@@ -548,16 +693,37 @@ function openSocket(gameId) {
       return;
     }
     if (data.type !== "update") return;
+    clearTimeout(offlineTimer);
+    $("connection-status").hidden = true;
+    if (data.frame) {
+      // 每條連線第一包從 0 開始；先合併差量才允許 busy 暫存覆蓋上一包。
+      if (data.offset === 0) actions = [];
+      if (data.offset !== actions.length || data.offset + data.actions.length !== data.game.action_count) {
+        socket.close();
+        return;
+      }
+      actions = actions.concat(data.actions);
+      data.actions = actions.slice();
+      data.frames = [data.frame];
+      data.notes = [];
+    }
     if (state.busy) pendingUpdate = data;
     else applyUpdate(data);
   };
   socket.onclose = () => {
-    if (round === state.round && !state.over) socketRetry = setTimeout(() => openSocket(gameId), 3000);
+    if (round !== state.round || state.over) return;
+    clearTimeout(offlineTimer);
+    offlineTimer = setTimeout(() => { $("connection-status").hidden = false; }, 2000);
+    socketRetry = setTimeout(() => openSocket(gameId, true), 3000);
   };
 }
 
-// 伺服器推送的整盤棋（operations.game_detail）：只加上這裡還沒有的步數，所以重複收到也沒關係
+// 新版即時畫面直接替換，舊版完整回應仍可逐手套用。
 async function applyUpdate(data) {
+  if (data.game.id !== state.gameId || state.reviewing || state.closed) return;
+  if (data.game.version && data.game.version < state.version) return;
+  // 大廳換遊戲可重設步數，開局後同一盤的步數只能增加。
+  if (state.startsAt !== null && data.actions.length < state.actions.length) return;
   const seat = data.my_seat ?? null; // null＝觀戰
   // 房主換了別的遊戲（2026-11-15）：到那個遊戲的頁面打開同一個房間
   if (data.game.game_type !== CONFIG.key) {
@@ -574,17 +740,26 @@ async function applyUpdate(data) {
     rememberRoom();
     openSocket(data.game.id);
   }
+  state.version = data.game.version || state.version;
   state.owner = Boolean(data.is_owner); // 房主可以轉讓，所以每次都照伺服器說的
   state.roomPassword = data.room_password ?? ""; // 房間鎖的密碼，只有房主拿得到（2026-11-18）
   state.myToken = data.my_token ?? null;
   if (rebuild) syncSettingsForm(seat, data.game.settings); // 不能改的時候也顯示房間的設定（roomSettingsLocked 鎖住）
   const wasWaiting = waitingForPlayers();
   setRoomPeople(data.game);
-  // 大家到齊後就不能改設定了；開房時自動打開的設定面板會蓋住「開始」按鈕，所以收起來
+  // 玩家到齊時讓房主看得見開始按鈕。
   if (wasWaiting && !waitingForPlayers()) setPopover("settings-panel", false);
   showInvite(data.game.room_code);
   setStartsIn(data.game.starts_in);
   // 每一步都重新看目前有幾步：前一次推送還在一步一步播時又收到新的推送，兩邊都不會重複加同一步
+  if (data.frame) {
+    if (data.actions.length > state.actions.length || (rebuild && data.actions.length > 0)) state.liveHistoryMissing = true;
+    if (state.actions.length !== data.actions.length) state.chosen = null;
+    state.actions = data.actions;
+    state.frames = data.frames;
+    draw();
+    recoverTurn(data);
+  }
   while (state.actions.length < data.actions.length) {
     const i = state.actions.length;
     state.actions.push(data.actions[i]);
@@ -597,7 +772,10 @@ async function applyUpdate(data) {
   statusAfterMove(data.game);
   updateButtons();
   // 觀戰中對局結束了；有下一盤時是回到房間（finishGame），不用回看
-  if (state.watching && state.over && !state.reviewing && !state.closed && !data.game.next_round) watchReplay();
+  if (state.watching && state.over && !state.reviewing && !state.closed && !data.game.next_round) {
+    if (data.frame) await openGame(data.game.id, "review");
+    else watchReplay();
+  }
 }
 
 // 觀戰的人不能用 AI 復盤（沒有座位，分析是從某一方的角度寫的），對局結束後只能一步一步回看
@@ -721,7 +899,12 @@ function memberItem(name, where, tags, buttons = []) {
   if (buttons.length) {
     const box = textSpan("member-actions", "");
     box.append(...buttons);
-    li.append(box);
+    const menu = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "管理";
+    summary.setAttribute("aria-label", "管理 " + name);
+    menu.append(summary, box);
+    li.append(menu);
   }
   return li;
 }
@@ -835,7 +1018,7 @@ function renderSeatPlayers() {
       return seatItem(seatName(seat), "AI", tags, buttons, { turn: seat === turn });
     }
     if (lobby && name === null && !(host && fixedHost)) buttons.push(roomButton("坐這裡", () => moveTo("", seat)));
-    if (host && !fixedHost && name === null) buttons.push(roomButton("請 AI 坐這裡", () => setAiSeat(seat, true)));
+    if (host && !fixedHost && name === null) buttons.push(roomButton("補 AI", () => setAiSeat(seat, true)));
     if (lobby && seat === mySeat && !(state.owner && fixedHost)) buttons.push(roomButton("改成觀戰", () => moveTo("", 0)));
     const tags = [seat === state.hostSeat && "房主", seat === mySeat && "你", seat === turn && "輪到"];
     return seatItem(seatName(seat), name ?? "等待加入…", tags, buttons, { empty: name === null, turn: seat === turn });
@@ -864,12 +1047,27 @@ function renderSeatPlayers() {
 }
 
 function renderRoomPlayers() {
-  const show = state.pvp && state.gameId !== null;
+  const show = state.pvp && state.gameId !== null && !state.reviewing && !state.closed;
+  $("room-panel").hidden = !show;
+  $("room-lock").hidden = !show;
+  if (!show || !state.owner) {
+    $("room-lock-state").textContent = "";
+    $("room-lock-password").value = "";
+  }
+  $("room-options").textContent = state.owner ? "房間設定" : "查看設定";
+  $("room-caption").textContent = [$("invite").hidden ? "" : "房號 " + $("room-code").textContent,
+    state.locked ? "已上鎖" : "公開"].filter(Boolean).join(" · ");
   $("room-players").hidden = !show;
   $("room-members").hidden = !show;
   if (!show) return;
+  // 即時更新會重畫成員列表，保留房主正在操作的成員。
+  const expanded = new Set([...$("room-member-list").querySelectorAll("details[open]")]
+    .map((el) => el.closest("li").querySelector(".member-name").textContent));
   if (isTable()) renderTablePlayers();
   else renderSeatPlayers();
+  for (const menu of $("room-member-list").querySelectorAll("details")) {
+    menu.open = expanded.has(menu.closest("li").querySelector(".member-name").textContent);
+  }
   // 房主在觀戰中也能關閉房間（撲克開放牌桌的觀戰席；2026-11-18 起每種遊戲都可以觀戰）
   $("close-room").hidden = !(state.owner && state.startsAt === null && !state.over);
   $("close-room").disabled = state.busy || state.starting;
@@ -905,11 +1103,12 @@ async function setRoomLock(lock) {
     $("room-lock-password").value = "";
     setStatus(lock ? `房間已上鎖，房間密碼是 ${state.roomPassword}。把房間編號和密碼一起傳給朋友。` : "房間已解鎖，房間列表上的人都能加入或觀戰。");
   } catch (err) {
-    setStatus(`房間鎖沒有更新：${err.message}`);
+    setStatus(actionErrorMessage(err, "房間鎖操作"));
   } finally {
     state.busy = false;
     updateButtons();
   }
+  await flushPendingUpdate();
 }
 
 // 被房主請出房間（即時連線收到 left，2026-11-15）：不能再下、不能再聊天；可以再用房間密碼回來
@@ -1060,7 +1259,9 @@ async function newPvpGame(settings) {
   updateButtons();
   setStatus("開房間中…");
   try {
-    const data = await api("games/", { seat: state.human, settings, mode: "pvp", ...agentOptions() });
+    const locked = window.Prefs?.roomDefaults().lock === "random";
+    const data = await api("games/", { seat: state.human, settings, mode: "pvp", locked, ...agentOptions() });
+    state.roomPassword = data.room_password ?? "";
     if (data.game.settings.table) { // 撲克開放牌桌：開房的人先在觀戰席（2026-11-16）
       await openGame(data.game.id, "resume");
       return;
@@ -1079,6 +1280,7 @@ async function newPvpGame(settings) {
   } finally {
     state.busy = false;
     updateButtons();
+    await flushPendingUpdate();
   }
 }
 
@@ -1114,7 +1316,9 @@ async function changeRoom() {
       setStatus(`${data.game.settings.table ? "牌桌" : "房間"}設定已更新。按「開始」之前都還能改；房間編號不變。`);
       return;
     }
+    const password = state.roomPassword;
     resetView(seat, data.game.settings, [], [data.frame], true, data.game.players);
+    state.roomPassword = password;
     setRoomPeople(data.game);
     Object.assign(state, { gameId, owner: true });
     pendingUpdate = null; // 改設定之前收到的推送是舊設定的棋盤，不能再套用
@@ -1123,10 +1327,12 @@ async function changeRoom() {
     draw();
     setStatus("房間設定已更新。按「開始」之前都還能改；房間編號不變。");
   } catch (err) {
+    syncSettingsForm(state.human, state.settings);
     setStatus(`無法更新房間設定：${err.message}`);
   } finally {
     state.busy = false;
     updateButtons();
+    await flushPendingUpdate();
   }
 }
 
@@ -1137,6 +1343,11 @@ async function changeRoom() {
 function setStartsIn(seconds) {
   if (seconds === null || seconds === undefined || state.startsAt !== null) return;
   state.startsAt = Date.now() + seconds * 1000;
+  // 開始後收起準備區，避免邀請碼或設定仍蓋在棋盤上。
+  $("invite").open = false;
+  $("room-members").open = false;
+  if ($("qr-dialog").open) $("qr-dialog").close();
+  closePopovers();
   if (seconds > 0) runCountdown();
 }
 
@@ -1191,7 +1402,8 @@ const chatOpen = () => !$("chat").hidden;
 
 function setChatOpen(open) {
   $("chat").hidden = !open;
-  $("chat-toggle").hidden = open || !(state.pvp && state.gameId !== null);
+  if (open && NARROW.matches && !$("coach").hidden) setCoachOpen(false, false);
+  $("chat-toggle").hidden = !(state.pvp && state.gameId !== null);
   $("chat-toggle").setAttribute("aria-expanded", String(open));
   if (open) {
     markChatSeen();
@@ -1287,7 +1499,7 @@ function syncSettingsForm(seat, settings) {
   updateOpponentFields();
 }
 
-// 首頁的「建立對戰房間」（?room=new）：先開好房間，再打開設定讓房主調整
+// 大廳指定遊戲，套用偏好後直達座位區。
 async function createRoom() {
   $("opponent").value = "pvp";
   const room = window.Prefs?.roomDefaults();
@@ -1295,9 +1507,6 @@ async function createRoom() {
   if (room && equity) equity.value = room.equity_table; // 房間預設：撲克要不要禁用勝率表（2026-12-02）
   updateOpponentFields();
   await newGame();
-  if (state.gameId === null) return;
-  if (room?.lock === "random") await setRoomLock(true); // 房間預設要上鎖：密碼欄空白，伺服器產生隨機密碼
-  setPopover("settings-panel", true);
 }
 
 // 設定視窗的各遊戲預設（prefs.js，2026-12-02）：只在開新局、建立房間時套用；接著下、復盤、觀戰、加入房間照那一盤的設定。
@@ -1350,31 +1559,34 @@ async function newGame() {
 }
 
 async function playAction(action) {
+  const previousHand = currentFrame()?.hand;
   state.busy = true;
   state.hover = null;
   state.chosen = null;
   state.pending = action; // 伺服器回應前先畫出玩家這一手，不必等 Agent 想完才看到
-  draw();
-  updateButtons();
-  if (state.pvp) setStatus("送出中…");
-  else setThinkingStatus();
   try {
+    draw();
+    updateButtons();
+    if (state.pvp) setStatus("送出中…");
+    else setThinkingStatus();
     if (state.gameId === null) {
       state.gameId = (await api("games/", { seat: state.human, settings: state.settings, ...agentOptions() })).game.id;
     }
-    const data = await api(`games/${state.gameId}/move/`, { action, ...agentOptions() });
+    const data = await api(`games/${state.gameId}/move/`, { action, count: state.actions.length, ...agentOptions() });
     state.pending = null;
     state.actions.push(data.action);
     state.frames.push(data.frame);
     draw();
     await applyAiMoves(data.ai_moves);
     // 撲克：這次回來的思路都沒被遮住，代表那手牌結束了，之前遮住的思路可以完整顯示
-    if (state.hiddenNotes && !data.ai_moves.some((m) => m.hidden)) await reloadNotes();
+    const handFinished = data.frame?.hand_over || currentFrame()?.hand_over
+      || (previousHand !== undefined && currentFrame()?.hand !== previousHand);
+    if (!state.pvp && state.hiddenNotes && handFinished && !data.ai_moves.some((m) => m.hidden)) await reloadNotes();
     statusAfterMove(data);
   } catch (err) {
     state.pending = null;
     draw();
-    setStatus(`發生錯誤：${err.message}。請再下一次。`);
+    setStatus(actionErrorMessage(err, "下棋"));
   } finally {
     state.busy = false;
     updateButtons();
@@ -1523,6 +1735,10 @@ function renderRichText(el, text) {
     chip.addEventListener("click", (event) => {
       event.stopPropagation(); // 只標示座標，不觸發整則說明的跳轉
       setSpot("highlight", state.highlight === name ? null : name);
+      if (NARROW.matches) {
+        setSpot("hoverHighlight", null);
+        revealBoard();
+      }
     });
     el.append(chip);
     last = start + name.length;
@@ -1564,11 +1780,13 @@ const TAKEOVER_RE = /Agent 沒有完成這一手（[\s\S]*?），改由引擎代
 // 事實原文保留研究用的「依引擎估計」等寫法（伺服器與「查看電腦分析原文」不變），說明與問題標題裡換成局面上的說法。
 // 2026-11-27 使用者：「AI 後期的下棋和問題檢查都說依照引擎，看起來只是在抄引擎給的思路」
 const PLAIN_WORDS = [
+  [/(?:Pikafish|KataGo|Stockfish)\s*/gi, "引擎"],
+  [/是\s+引擎(?=(?:比較|更)?(?:推薦|建議))/g, "是引擎"],
   [TAKEOVER_RE, "AI 這一步沒有完成查證，改由電腦直接下。"],
   [/依引擎估計(?:（[^）]*）)?[，,]?/g, "大致來看，"],
   [/引擎候選（依評估由好到壞）/g, "候選點（由好到壞）"],
   [/看引擎候選/g, "看候選點"],
-  [/建議：引擎推薦 /g, "建議：可以改下 "],
+  [/建議：引擎\s*推薦\s*/g, "建議：可以改下 "],
   [/引擎(?:把|沒有在)/g, (m) => m.replace("引擎", "問題檢查")],
   [/引擎的(?:最佳)?選擇/g, "最好的選擇"],
   [/引擎會?(?=(?:比較|更)?(?:推薦|建議))/g, ""],
@@ -1589,7 +1807,17 @@ function showResult(li, result, llmSource) {
   const key = li.querySelector(".key");
   key.hidden = !result.key;
   if (result.key) renderRichText(key, result.key);
-  renderRichText(li.querySelector(".text"), plainFacts(result.text));
+  const text = li.querySelector(".text");
+  renderRichText(text, plainFacts(result.text));
+  // 有白話重點時讓讀者自行展開查證步驟；沒有重點時保留完整說明。
+  if (result.source === "agent" && result.key && !text.closest("details")) {
+    const steps = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "查看查證過程";
+    summary.addEventListener("click", (event) => event.stopPropagation());
+    text.before(steps);
+    steps.append(summary, text);
+  }
   // 模型成功時（llm、agent）結果沒有 note，只有其他情況才拿 note 來顯示
   let source;
   if (result.source === "llm") source = llmSource;
@@ -1597,25 +1825,52 @@ function showResult(li, result, llmSource) {
   else if (["hidden", "plain"].includes(result.source)) source = result.note;
   else source = `${plainNote(result.note)}，先顯示電腦分析原文`;
   li.querySelector(".source").textContent = source;
+  if (li === $("ai-log").firstElementChild) updateCoachPreview();
 }
 
 const factsText = (facts) => facts.points.map((p) => p.text).join("");
 
-function queueNarration(li, path, body, facts, llmSource) {
+function queueNarration(li, path, body, facts, llmSource, onView = false) {
+  // 等待期間保留原始分析，避免長說明載入時整段消失。
+  showResult(li, { text: factsText(facts), source: "plain", note: "等待 AI 說明…" }, "");
+  const eager = !onView || !narrationObserver;
+  narrationQueue.set(li, { path, body, facts, llmSource, visible: false, eager });
+  narrationObserver?.observe(li);
+  // 呼叫端有時還沒把項目放進 DOM，等本輪畫面組裝完成再檢查。
+  if (eager) queueMicrotask(runNarrations);
+}
+
+function forgetNarration(li) {
+  narrationObserver?.unobserve(li);
+  narrationQueue.delete(li);
+}
+
+async function runNarrations() {
+  if (narrating || state.watching || coachLocked()) return;
+  for (const li of narrationQueue.keys()) {
+    if (!li.isConnected) forgetNarration(li);
+  }
+  const jobs = [...narrationQueue];
+  const next = jobs.find(([, job]) => job.visible) || jobs.find(([, job]) => job.eager);
+  if (!next) return;
+  const [li, { path, body, facts, llmSource }] = next;
+  forgetNarration(li);
   const round = state.round;
-  li.querySelector(".text").textContent = "說明產生中…";
-  narrationQueue = narrationQueue.then(async () => {
-    if (round !== state.round) return; // 已換到別盤棋，略過舊的說明
-    try {
-      showResult(li, await api(path, { ...body, model: $("model").value }), llmSource);
-    } catch (err) {
-      showResult(li, { text: factsText(facts), note: err.message }, "");
-    }
-  });
+  narrating = true;
+  li.querySelector(".source").textContent = "AI 正在整理說明…";
+  try {
+    const result = await api(path, { ...body, model: $("model").value });
+    if (round === state.round && li.isConnected) showResult(li, result, llmSource);
+  } catch (err) {
+    if (round === state.round && li.isConnected) showResult(li, { text: factsText(facts), note: err.message }, "");
+  } finally {
+    narrating = false;
+    queueMicrotask(runNarrations);
+  }
 }
 
 // AI 的一步思路。Agent 下的棋落子時就附上它的查證過程；引擎代下或不需查證的一步沒有說明，
-// live（剛下的）立即請模型說明，打開舊局時則用按鈕觸發
+// live（剛下的）立即請模型說明，舊局則在玩家看到該手時自動補上。
 function addNote(note, live) {
   const action = state.actions[note.index];
   const takeover = note.facts.points[0]?.text.includes("改由引擎代下");
@@ -1623,27 +1878,15 @@ function addNote(note, live) {
   const li = entry(head, note.facts);
   const path = `games/${state.gameId}/notes/${note.index}/narrate/`;
   if (note.hidden) {
-    state.hiddenNotes = true;
+    if (!coachLocked() && !state.watching) state.hiddenNotes = true;
     showResult(li, { text: factsText(note.facts), note: "完整思路含底牌，這手牌結束後復盤時可以看", source: "hidden" }, "");
   } else if (note.narration) {
     showResult(li, note.narration, "AI 的白話說明");
-  } else if (live && !state.watching && !coachLocked()) {
-    queueNarration(li, path, {}, note.facts, "AI 的白話說明");
   } else if (state.watching || coachLocked()) {
     // 觀戰的人不能請 AI 說明；真人對戰結束前伺服器也會拒絕（operations.coach_allowed），不送出請求
     showResult(li, { text: factsText(note.facts), note: state.watching ? "" : "真人對戰結束後可以請 AI 說明" }, "");
   } else {
-    showResult(li, { text: factsText(note.facts), note: "這一手還沒有 AI 說明" }, "");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "narrate-button";
-    button.textContent = "請 AI 說明";
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      button.remove();
-      queueNarration(li, path, {}, note.facts, "AI 的白話說明");
-    });
-    li.querySelector(".source").after(button);
+    queueNarration(li, path, {}, note.facts, "AI 的白話說明", !live);
   }
   li.addEventListener("click", () => {
     if (!state.reviewing) return;
@@ -1654,34 +1897,69 @@ function addNote(note, live) {
   });
   $("thoughts-empty").hidden = true;
   $("ai-log").prepend(li);
+  updateCoachPreview();
   if (live && $("coach").hidden) setUnread(state.unread + 1);
+}
+
+function updateCoachPreview() {
+  const latest = $("ai-log").firstElementChild;
+  const allowed = !state.watching && (state.reviewing || (!state.pvp && latest));
+  $("coach-preview").hidden = !allowed || !$("coach").hidden;
+  if ($("coach-preview").hidden) return;
+  if (state.reviewing) {
+    $("coach-preview").textContent = "AI 教練 · 問題檢查與提問";
+    return;
+  }
+  const summary = latest.querySelector(".key:not([hidden])") || latest.querySelector(".text");
+  $("coach-preview").textContent = "AI 教練 · " + summary.textContent;
 }
 
 // ---- 復盤 ----
 
 async function startReview() {
-  if (coachLocked()) return;
+  if (coachLocked() || state.busy || state.watching) return;
   if (!state.over && !window.confirm("對局還沒結束，要先復盤嗎？之後可以從首頁接著下。")) return;
   closePopovers();
   Object.assign(state, { over: true, reviewing: true, busy: true, viewAt: state.actions.length, marks: null });
   $("review-nav").hidden = false;
+  $("retry-review").hidden = true;
+  $("review-ticks").replaceChildren();
   $("review-summary").textContent = "復盤分析中…";
   $("moments").replaceChildren();
   $("ai-log").classList.add("clickable");
-  setCoachOpen(true, false); // 開始復盤自動打開，不記下來
+  setCoachOpen(!NARROW.matches, false); // 手機保留完整棋盤與時間軸
   selectTab("moments");
   updateButtons();
   updateNav();
   draw();
   setStatus("復盤分析中…");
   try {
-    if (state.hiddenNotes) await reloadNotes();
-    const data = await api(`games/${state.gameId}/review/`);
+    if (state.hiddenNotes || state.liveHistoryMissing) await reloadNotes();
+    const path = `games/${state.gameId}/review/`;
+    let data = await api(`${path}?background=1`);
+    if (data.job) {
+      const token = data.job;
+      const deadline = Date.now() + 1800000;
+      let failures = 0;
+      while (data.status === "queued" || data.status === "running") {
+        if (Date.now() >= deadline) throw new Error("復盤等待逾時，請重試");
+        $("review-summary").textContent = data.status === "queued" ? "復盤排隊中…" : "復盤分析中…";
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        try {
+          data = await api(`${path}?job=${encodeURIComponent(token)}`);
+          failures = 0;
+        } catch (err) {
+          if (!(err instanceof TypeError) || ++failures > 5) throw err;
+        }
+      }
+      if (data.status !== "done") throw new Error(data.error || "復盤工作已失效，請重試");
+    }
     renderMoments(data.moments, data.overall);
     renderOpponents(data.opponents || []);
-    setStatus("復盤中：用 ◀ ▶ 一步一步回看；AI 教練裡有思路、問題檢查，也可以發問。");
+    setStatus("復盤中 · 拖動時間軸或逐手回看");
   } catch (err) {
-    $("review-summary").textContent = "";
+    $("review-summary").textContent = "分析未完成，請按上方「重試復盤」。";
+    $("retry-review").hidden = false;
     setStatus(`復盤失敗：${err.message}`);
   } finally {
     state.busy = false;
@@ -1693,6 +1971,7 @@ async function startReview() {
 async function reloadNotes() {
   const g = await api(`games/${state.gameId}/`);
   state.hiddenNotes = false;
+  state.liveHistoryMissing = false;
   $("ai-log").replaceChildren();
   for (const note of g.notes) addNote(note, false);
 }
@@ -1706,6 +1985,14 @@ const MOMENT_GROUPS = [
 ];
 
 function renderMoments(moments, overall) {
+  const ticks = $("review-ticks");
+  ticks.replaceChildren();
+  for (const moment of moments) {
+    const tick = document.createElement("i");
+    tick.className = moment.level || "key";
+    tick.style.left = (100 * moment.index / Math.max(1, state.actions.length)) + "%";
+    ticks.append(tick);
+  }
   const count = (level) => moments.filter((m) => (m.level || "key") === level).length;
   const [key, minor, suggest, good] = MOMENT_GROUPS.map((g) => count(g.level));
   const extras = [suggest ? `${suggest} 個建議` : "", good ? `${good} 個做得好的地方` : ""].filter(Boolean);
@@ -1745,22 +2032,7 @@ function renderMoments(moments, overall) {
       const li = entry(`第 ${m.index + 1} ${STEP} ${actionText(m.played)}：${plainFacts(m.title)}`, m.facts);
       li.addEventListener("click", () => showMoment(m, li));
       list.append(li);
-      // 關鍵時刻自動請 AI 說明；其他的數量可能很多，按了再請，免得排隊等很久
-      if (group.level === "key") {
-        queueNarration(li, "narrate/", { facts: m.facts }, m.facts, "AI 的白話說明");
-      } else {
-        showResult(li, { text: factsText(m.facts), note: "想看白話說明可以按「請 AI 說明」", source: "plain" }, "");
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "narrate-button";
-        button.textContent = "請 AI 說明";
-        button.addEventListener("click", (event) => {
-          event.stopPropagation();
-          button.remove();
-          queueNarration(li, "narrate/", { facts: m.facts }, m.facts, "AI 的白話說明");
-        });
-        li.querySelector(".source").after(button);
-      }
+      queueNarration(li, "narrate/", { facts: m.facts }, m.facts, "AI 的白話說明", group.level !== "key");
     }
   }
 }
@@ -1804,10 +2076,9 @@ function renderOpponents(rivals) {
   else $("moments").prepend(section);
 }
 
-// 窄螢幕（和 style.css 的 880px 斷點相同）AI 教練排在棋盤下方：點了一則說明，把棋盤捲回畫面
-const NARROW = window.matchMedia("(max-width: 880px)");
+// 手機選中分析結果後收起教練，保持頁面捲動位置。
 function revealBoard() {
-  if (NARROW.matches) canvas.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (NARROW.matches) setCoachOpen(false, false);
 }
 
 function showMoment(m, li) {
@@ -1829,6 +2100,12 @@ function goTo(n) {
 }
 
 function updateNav() {
+  const slider = $("review-slider");
+  slider.max = state.actions.length;
+  slider.value = state.viewAt;
+  slider.setAttribute("aria-valuetext", "第 " + state.viewAt + " " + STEP);
+  $("nav-prev").disabled = $("nav-first").disabled = state.viewAt === 0;
+  $("nav-next").disabled = $("nav-last").disabled = state.viewAt === state.actions.length;
   $("nav-label").textContent = `第 ${state.viewAt} / ${state.actions.length} ${STEP}`;
   const toMove = state.frames[state.viewAt]?.to_move;
   // 輸入框上方標出正在問哪個局面（說明文字在問 AI 分頁中間的問候語裡）
@@ -1914,7 +2191,7 @@ function markReferenceRow() {
 // resume：沒下完而且輪到玩家時接著下；其他情況（已結束、或要復盤）都直接復盤
 async function openGame(id, mode) {
   try {
-    const g = await api(`games/${id}/`);
+    const g = await api(`games/${id}/${mode === "review" ? "" : "?live=1"}`);
     // 房間網址停在打完的那一盤（打完到回到房間之間重新整理、上一頁）：回到房間現在的那一盤，
     // 不把打完的那盤當成復盤打開，否則 AI 教練出現在房間裡（2026-11-16 使用者回報）。復盤要從「對戰紀錄」打開
     const now = mode !== "review" ? g.game.current_round : null;
@@ -1928,6 +2205,7 @@ async function openGame(id, mode) {
       g.game.mode === "pvp", g.game.players || {}, watching);
     setRoomPeople(g.game);
     state.gameId = g.game.id;
+    state.version = g.game.version || "";
     // 房主（可以轉讓，所以照伺服器說的）：回到這頁也能接著改設定
     state.owner = Boolean(g.is_owner);
     state.roomPassword = g.room_password ?? ""; // 房間鎖的密碼，只有房主拿得到（2026-11-18）
@@ -1945,6 +2223,7 @@ async function openGame(id, mode) {
       return;
     }
     const finished = Boolean(g.game.winner || g.game.draw || g.game.ended);
+    state.liveHistoryMissing = state.pvp && !finished && g.actions.length > 0 && !g.notes.length;
     // 真人對戰沒下完時一律接著下（可能在等對手），並連上即時同步；不能先復盤
     if (watching && finished) {
       finishGame(g.game.winner, g.game.draw);
@@ -1957,6 +2236,12 @@ async function openGame(id, mode) {
       openSocket(g.game.id);
       updateButtons();
       statusAfterMove(g.game);
+      return;
+    }
+    if (mode === "resume" && !finished && g.needs_ai) {
+      updateButtons();
+      setStatus("正在接續 AI 回合…");
+      recoverTurn(g);
       return;
     }
     if (mode === "resume" && !finished && currentFrame().to_move === state.human) {
@@ -2078,16 +2363,24 @@ for (const { action, label, confirm } of GameBoard.extraActions || []) {
     if (state.busy || !humanTurn() || (confirm && !window.confirm(confirm))) return;
     playAction(action);
   });
-  $("game-actions").append(button);
+  $(action === "resign" ? "secondary-actions" : "game-actions").append(button);
 }
 
-// 「結束（不計勝負）」和認輸排在同一排；撲克的按鈕每一步都由 renderControls 重畫，所以留在下一排
-if (!GameBoard.renderControls) $("game-actions").append($("end-game"));
-
-$("coach-toggle").addEventListener("click", () => {
-  setCoachOpen($("coach").hidden);
-  if (!$("coach").hidden && NARROW.matches) $("coach").scrollIntoView({ behavior: "smooth", block: "start" });
+$("coach-toggle").addEventListener("click", () => setCoachOpen($("coach").hidden));
+$("coach-preview").addEventListener("click", () => setCoachOpen(true));
+$("room-options").addEventListener("click", (event) => {
+  event.stopPropagation();
+  closePopovers("settings-panel");
+  setPopover("settings-panel", $("settings-panel").hidden);
 });
+$("settings-done").addEventListener("click", () => {
+  setPopover("settings-panel", false);
+  $(inLobby() ? "room-options" : "settings-toggle").focus({ preventScroll: true });
+});
+$("more-panel").addEventListener("click", (event) => {
+  if (event.target.closest("button, a")) setPopover("more-panel", false);
+});
+$("review-slider").addEventListener("input", (event) => goTo(Number(event.target.value)));
 $("coach-close").addEventListener("click", () => setCoachOpen(false));
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.tab)));
 
@@ -2113,11 +2406,12 @@ $("room-lock-form").addEventListener("submit", (event) => {
 $("room-unlock").addEventListener("click", () => setRoomLock(false));
 $("room-game").replaceChildren(...CONFIG.games.map((g) => new Option(g.name, g.key, false, g.key === CONFIG.key)));
 $("room-game").addEventListener("change", switchGame);
-$("chat-toggle").addEventListener("click", () => setChatOpen(true));
+$("chat-toggle").addEventListener("click", () => setChatOpen(!chatOpen()));
 $("chat-close").addEventListener("click", () => setChatOpen(false));
 $("chat-form").addEventListener("submit", sendChat);
 $("new-game").addEventListener("click", newGame);
 $("end-game").addEventListener("click", endGame);
+$("retry-review").addEventListener("click", startReview);
 $("start-review").addEventListener("click", () => {
   // 房間裡是「對戰紀錄」：開新分頁，房間頁留著（朋友按開始時還在房間裡）
   if (inRoom()) window.open(`${$("start-review").dataset.roomHistory}?room=${state.gameId}`, "_blank", "noopener");
@@ -2138,6 +2432,9 @@ $("show-numbers").addEventListener("change", (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
+    if (document.querySelector("dialog[open]")) return;
+    if (chatOpen()) setChatOpen(false);
+    else if (NARROW.matches && !$("coach").hidden && !POPOVERS.some((id) => !$(id).hidden)) setCoachOpen(false);
     closePopovers();
     return;
   }
@@ -2152,10 +2449,14 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-// 沒選過時，寬螢幕（1440px 以上，和 style.css 同一個斷點）預設打開 AI 教練，畫面才不會兩邊空空的（2026-12-02）；
-// 這次不記下來，使用者自己按過才記
+// 桌機預設並排，手機預設收起，不讓桌機的偏好在手機上遮住棋盤。
 const coachChoice = storageGet(COACH_KEY);
-setCoachOpen(coachChoice === null ? window.matchMedia("(min-width: 1440px)").matches : coachChoice === "1", false);
+setCoachOpen(!NARROW.matches && coachChoice !== "0", false);
+NARROW.addEventListener("change", () => {
+  if (!state.pvp || (state.reviewing && !state.watching)) {
+    setCoachOpen(!NARROW.matches && storageGet(COACH_KEY) !== "0", false);
+  }
+});
 loadModels();
 const opening = new URLSearchParams(window.location.search);
 const openId = Number(opening.get("resume") || opening.get("review") || opening.get("watch"));
